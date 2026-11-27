@@ -1,7 +1,12 @@
-
 library(caret)
 library(corrplot)
 library(ggplot2)
+library(MLmetrics)
+library(doParallel)
+library(tictoc)
+
+rm(list=ls())
+
 set.seed(123)
 
 # 1. Localizar os arquivos e ordenar os lotes cronologicamente.
@@ -155,6 +160,7 @@ prepararDados <- function(lotesTreinamento, loteTeste, cutoff = 0.95,
       any(lotesTreinamento >= loteTeste) || anyDuplicated(lotesTreinamento)) {
     stop("Use lotes de treinamento distintos e anteriores ao lote de teste.")
   }
+  
 
   # 3.1. Divisao cronologica e separacao dos rotulos.
   treino <- do.call(rbind, datasets[paste0("batch", lotesTreinamento)])
@@ -163,6 +169,19 @@ prepararDados <- function(lotesTreinamento, loteTeste, cutoff = 0.95,
   rotulosTreinamento <- treino$CLASS
   dadosTeste <- teste[, atributos, drop = FALSE]
   rotulosTeste <- teste$CLASS
+  
+  # Converter os rótulos para nomes válidos no R
+  niveis <- make.names(levels(datasets[[1]]$CLASS))
+  
+  rotulosTreinamento <- factor(
+    make.names(as.character(rotulosTreinamento)),
+    levels = niveis
+  )
+  
+  rotulosTeste <- factor(
+    make.names(as.character(rotulosTeste)),
+    levels = niveis
+  )
 
   # 3.2. Remocao de outliers pelo criterio de 1,5 * IQR da aula.
   # Limites estimados apenas no treino, antes da normalizacao.
@@ -298,3 +317,149 @@ cat(sprintf("Juntos, os dois eixos representam %.2f%% da variancia do Lote 1.\n"
             sum(varianciaPCA[1:2])))
 cat("Medias e desvios das projecoes de cada lote nesses mesmos eixos:\n")
 print(resumoPCA, digits = 4, row.names = FALSE)
+
+
+################################################################################
+# 4. TREINAMENTO                                                                # 
+################################################################################
+numeroCores = detectCores(logical = FALSE)
+clusters = makePSOCKcluster(numeroCores)
+registerDoParallel(clusters)
+
+modelLookup("mlp")
+modelLookup("rf")
+
+paramsTreinamento = trainControl(
+  method = "cv",
+  number = 10,
+  summaryFunction = multiClassSummary,
+  classProbs = TRUE
+)
+
+#Experimento de referência
+#TODO
+
+#Treinamento por janela expandida
+resultadosMlpJanExp <- list()
+resultadosRfJanExp <- list()
+
+print("Treinamento por janela expandida")
+for (i in 1:9){
+  print(sprintf("Iteracao %d",i))
+  dadosJanExp = prepararDados(1:i, i+1)
+  #Usar metrica Mean_F1 se tiver necessidade de equilibrar precisao e recall, Mean_Sensitivity se foco for recall
+  set.seed(123)
+  tic("MLP")
+  mlp.modelo = train(
+    dadosJanExp$dadosTreinamento,
+    dadosJanExp$rotulosTreinamento,
+    trControl = paramsTreinamento,
+    tuneLength = 10,
+    method = "mlp",
+    metric = "Mean_Sensitivity",
+    maxit = 500
+  )
+  toc()
+  
+  set.seed(123)
+  tic("RF")
+  rf.modelo = train(
+    dadosJanExp$dadosTreinamento,
+    dadosJanExp$rotulosTreinamento,
+    trControl = paramsTreinamento,
+    tuneLength = 10,
+    method = "rf",
+    metric = "Mean_Sensitivity",
+    ntree = 500
+  )
+  toc()
+
+  mlp.predicao = predict(mlp.modelo, dadosJanExp$dadosTeste)
+  rf.predicao = predict(rf.modelo, dadosJanExp$dadosTeste)
+  
+  matrizConfMlp = confusionMatrix(
+    mlp.predicao, dadosJanExp$rotulosTeste
+  )
+  
+  matrizConfRf = confusionMatrix(
+    rf.predicao, dadosJanExp$rotulosTeste
+  )
+  
+  resultadosMlpJanExp[[i]] = list(
+    iteracao = i,
+    matConf = matrizConfMlp,
+    modelo = mlp.modelo
+  )
+  
+  resultadosRfJanExp[[i]] = list(
+    iteracao = i,
+    matConf = matrizConfRf,
+    modelo = rf.modelo
+  )
+  print("")
+}
+print("Fim do treinamento por janela expandida")
+
+#Treinamento por janela deslizante
+resultadosMlpJanDesl <- list()
+resultadosRfJanDesl <- list()
+
+print("Treinamento por janela deslizante")
+for (i in 1:9){
+  print(sprintf("Iteracao %d",i))
+  dadosJanDesl = prepararDados(i, i+1)
+  #Usar metrica Mean_F1 se tiver necessidade de equilibrar precisao e recall, Mean_Sensitivity se foco for recall
+  set.seed(123)
+  tic("MLP")
+  mlp.modelo = train(
+    dadosJanDesl$dadosTreinamento,
+    dadosJanDesl$rotulosTreinamento,
+    trControl = paramsTreinamento,
+    tuneLength = 10,
+    method = "mlp",
+    metric = "Mean_Sensitivity",
+    maxit = 500
+  )
+  toc()
+  
+  set.seed(123)
+  tic("RF")
+  rf.modelo = train(
+    dadosJanDesl$dadosTreinamento,
+    dadosJanDesl$rotulosTreinamento,
+    trControl = paramsTreinamento,
+    tuneLength = 10,
+    method = "rf",
+    metric = "Mean_Sensitivity",
+    ntree = 500
+  )
+  toc()
+  
+  mlp.predicao = predict(mlp.modelo, dadosJanDesl$dadosTeste)
+  rf.predicao = predict(rf.modelo, dadosJanDesl$dadosTeste)
+  
+  matrizConfMlp = confusionMatrix(
+    mlp.predicao, dadosJanDesl$rotulosTeste
+  )
+  
+  matrizConfRf = confusionMatrix(
+    rf.predicao, dadosJanDesl$rotulosTeste
+  )
+  
+  resultadosMlpJanDesl[[i]] = list(
+    iteracao = i,
+    matConf = matrizConfMlp,
+    modelo = mlp.modelo
+  )
+  
+  resultadosRfJanDesl[[i]] = list(
+    iteracao = i,
+    matConf = matrizConfRf,
+    modelo = rf.modelo
+  )
+  print("")
+}
+print("Fim do treinamento por janela deslizante")
+
+stopCluster(clusters)
+registerDoSEQ()
