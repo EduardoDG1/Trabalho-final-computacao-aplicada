@@ -48,3 +48,7 @@ po/*~
 
 # RStudio Connect folder
 rsconnect/
+
+# Modelos e logs locais usados para retomar os experimentos
+Resultados/**/checkpoints/
+Resultados/**/*.log
