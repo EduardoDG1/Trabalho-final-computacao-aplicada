@@ -1,22 +1,19 @@
 library(caret)
-library(corrplot)
 library(ggplot2)
-library(MLmetrics)
-library(doParallel)
 library(tictoc)
 
 rm(list=ls())
 
 set.seed(123)
 
-# FALSE: uma configuracao fixa por modelo, sem validacao cruzada nem tuning.
-# TRUE: busca de hiperparametros com validacao interna de 10 folds.
-usarKFold <- FALSE
-retomarProgresso <- TRUE
-neuroniosMLPSemFolds <- 5L
+# Hiperparametros fixos, sem validacao cruzada nem busca automatica.
+neuroniosMLP <- 5L
 
-# Separar os resultados dos dois experimentos.
-diretorioExecucao <- file.path("Resultados", if (usarKFold) "com_folds" else "sem_folds")
+# TRUE executa as duas versoes e imprime o comparativo ao final.
+compararCorrelacao <- TRUE
+# Usada na execucao unica e para escolher os objetos disponiveis no ambiente.
+removerCorrelacao <- FALSE
+cutoffCorrelacao <- 0.95
 
 # 1. Localizar os arquivos e ordenar os lotes cronologicamente.
 arquivos <- list.files(
@@ -159,7 +156,11 @@ print(graficoBoxplot)
 # Ex.: prepararDados(1:4, 5) ou prepararDados(4, 5).
 # Nao utiliza createDataPartition nem validacao cruzada aleatoria.
 prepararDados <- function(lotesTreinamento, loteTeste, cutoff = 0.95,
-                         removerOutliers = FALSE) {
+                         removerOutliers = FALSE, removerCorrelacao = TRUE) {
+  if (!is.logical(removerCorrelacao) || length(removerCorrelacao) != 1L ||
+      is.na(removerCorrelacao)) {
+    stop("removerCorrelacao deve ser TRUE ou FALSE.")
+  }
   if (!is.logical(removerOutliers) || length(removerOutliers) != 1L ||
       is.na(removerOutliers)) {
     stop("removerOutliers deve ser TRUE ou FALSE.")
@@ -252,9 +253,13 @@ prepararDados <- function(lotesTreinamento, loteTeste, cutoff = 0.95,
   dadosTeste <- predict(normalizacaoParametros, dadosTeste)
 
   # 3.5. Selecao por correlacao estimada exclusivamente no treino.
-  dadosCorrelacao <- cor(dadosTreinamento)
-  indicesCorrelacaoForte <- findCorrelation(dadosCorrelacao, cutoff = cutoff)
-  atributosCorrelacionados <- colnames(dadosCorrelacao)[indicesCorrelacaoForte]
+  dadosCorrelacao <- NULL
+  atributosCorrelacionados <- character(0)
+  if (removerCorrelacao) {
+    dadosCorrelacao <- cor(dadosTreinamento)
+    indicesCorrelacaoForte <- findCorrelation(dadosCorrelacao, cutoff = cutoff)
+    atributosCorrelacionados <- colnames(dadosCorrelacao)[indicesCorrelacaoForte]
+  }
   atributosSelecionados <- setdiff(atributosVariaveis, atributosCorrelacionados)
   # Selecionar pelos nomes tambem funciona quando nenhum atributo e removido.
   dadosTreinamento <- dadosTreinamento[, atributosSelecionados, drop = FALSE]
@@ -272,13 +277,14 @@ prepararDados <- function(lotesTreinamento, loteTeste, cutoff = 0.95,
        atributosSelecionados = atributosSelecionados,
        dadosCorrelacao = dadosCorrelacao, limitesOutliers = limitesOutliers,
        resumoOutliers = resumoOutliers, outlierLinhas = outlierLinhas,
-       removerOutliers = removerOutliers,
+       removerOutliers = removerOutliers, removerCorrelacao = removerCorrelacao,
        lotesTreinamento = lotesTreinamento, loteTeste = loteTeste)
 }
 
 # Primeira rodada: Lote 1 para treino e Lote 2 para teste.
 preparacao <- prepararDados(lotesTreinamento = 1, loteTeste = 2,
-                           removerOutliers = FALSE)
+                           removerOutliers = FALSE, cutoff = cutoffCorrelacao,
+                           removerCorrelacao = removerCorrelacao)
 dadosTreinamento <- preparacao$dadosTreinamento
 rotulosTreinamento <- preparacao$rotulosTreinamento
 dadosTeste <- preparacao$dadosTeste
@@ -294,7 +300,8 @@ print(preparacao$resumoOutliers, row.names = FALSE)
 cat("Total de amostras removidas:", sum(preparacao$resumoOutliers$Removidas), "\n")
 cat("Atributos constantes removidos:\n")
 print(preparacao$atributosConstantes)
-cat("Atributos removidos por correlacao acima de 0.95 em modulo:\n")
+cat("Remocao por correlacao:", if (removerCorrelacao) "ativada" else "desativada", "\n")
+cat("Atributos removidos por correlacao:\n")
 print(preparacao$atributosCorrelacionados)
 cat("Atributos restantes:", ncol(dadosTreinamento), "\n")
 cat("Resumo normalizado do treino (primeiros atributos):\n")
@@ -335,371 +342,326 @@ print(resumoPCA, digits = 4, row.names = FALSE)
 ################################################################################
 # 4. TREINAMENTO                                                                # 
 ################################################################################
-clusters <- NULL
-if (usarKFold) {
-  numeroCores <- detectCores(logical = FALSE)
-  if (is.na(numeroCores)) numeroCores <- 1L
-  clusters <- makePSOCKcluster(numeroCores)
-  registerDoParallel(clusters)
-} else {
-  registerDoSEQ()
-}
+executarExperimento <- function(removerCorrelacao) {
+  rotuloCorrelacao <- if (removerCorrelacao) "Com remocao por correlacao" else "Sem remocao por correlacao"
+  cat("\n===", rotuloCorrelacao, "===\n")
 
-iteracoesExpandida <- 1:9
-iteracoesDeslizante <- 1:9
-quantidadeConfiguracoes <- 10
-iteracoesMLP <- 500
-arvoresRF <- 500
+  iteracoesExpandida <- 1:9
+  iteracoesDeslizante <- 1:9
+  iteracoesMLP <- 500
+  arvoresRF <- 500
 
-modelLookup("mlp")
-modelLookup("rf")
+  modelLookup("mlp")
+  modelLookup("rf")
 
-paramsTreinamento <- if (usarKFold) {
-  trainControl(method = "cv", number = 10, summaryFunction = multiClassSummary,
-               classProbs = TRUE, allowParallel = TRUE)
-} else {
-  trainControl(method = "none", classProbs = FALSE, allowParallel = FALSE)
-}
+  paramsTreinamento <- trainControl(method = "none", classProbs = FALSE, allowParallel = FALSE)
 
-configuracaoTreino <- list(
-  versao = 1L, usarKFold = usarKFold, semente = 123L,
-  folds = if (usarKFold) 10L else 0L,
-  configuracoes = if (usarKFold) quantidadeConfiguracoes else 1L,
-  iteracoesMLP = iteracoesMLP, arvoresRF = arvoresRF,
-  neuroniosMLPSemFolds = neuroniosMLPSemFolds,
-  versaoR = as.character(getRversion()),
-  versoesPacotes = vapply(c("caret", "RSNNS", "randomForest"),
-                          function(pacote) as.character(packageVersion(pacote)), character(1))
-)
-dir.create(diretorioExecucao, recursive = TRUE, showWarnings = FALSE)
-saveRDS(configuracaoTreino, file.path(diretorioExecucao, "configuracao.rds"))
-
-# Assinar dados e configuracoes evita reutilizar resultados incompativeis.
-assinarObjeto <- function(objeto) {
-  temporario <- tempfile(fileext = ".rds")
-  on.exit(unlink(temporario), add = TRUE)
-  saveRDS(objeto, temporario, compress = FALSE)
-  unname(tools::md5sum(temporario))
-}
-
-salvarCheckpoint <- function(objeto, arquivo) {
-  dir.create(dirname(arquivo), recursive = TRUE, showWarnings = FALSE)
-  temporario <- tempfile(pattern = "checkpoint_", tmpdir = dirname(arquivo))
-  on.exit(unlink(temporario), add = TRUE)
-  saveRDS(objeto, temporario)
-  # Um arquivo novo so aparece com seu nome definitivo depois de ser gravado.
-  gravado <- if (file.exists(arquivo)) {
-    file.copy(temporario, arquivo, overwrite = TRUE)
-  } else {
-    file.rename(temporario, arquivo)
-  }
-  if (!gravado) stop("Nao foi possivel salvar o progresso em: ", arquivo)
-}
-
-lerCheckpoint <- function(arquivo, assinatura) {
-  if (!retomarProgresso || !file.exists(arquivo)) return(NULL)
-  objeto <- tryCatch(readRDS(arquivo), error = function(e) {
-    warning("Checkpoint ilegivel; etapa sera refeita: ", arquivo)
-    NULL
-  })
-  if (is.list(objeto) && identical(objeto$assinatura, assinatura)) objeto else NULL
-}
-
-treinarOuCarregar <- function(preparados, metodo, estrategia, lotesTreinamento) {
-  grade <- if (!usarKFold) {
-    if (metodo == "mlp") data.frame(size = neuroniosMLPSemFolds) else
+  treinarModelo <- function(preparados, metodo, estrategia, lotesTreinamento) {
+    grade <- if (metodo == "mlp") data.frame(size = neuroniosMLP) else
       data.frame(mtry = max(1L, floor(sqrt(ncol(preparados$dadosTreinamento)))))
-  } else NULL
-  assinatura <- assinarObjeto(list(
-    configuracao = configuracaoTreino, metodo = metodo, grade = grade,
-    x = preparados$dadosTreinamento, y = preparados$rotulosTreinamento,
-    normalizacao = preparados$normalizacaoParametros,
-    atributos = preparados$atributosSelecionados
-  ))
-  arquivo <- file.path(diretorioExecucao, "checkpoints", estrategia,
-                       paste0(metodo, "_treino_", max(lotesTreinamento), "_", assinatura, ".rds"))
-  salvo <- lerCheckpoint(arquivo, assinatura)
-  if (!is.null(salvo) && inherits(salvo$modelo, "train")) {
-    cat("Retomando modelo:", estrategia, metodo, "treino", paste(lotesTreinamento, collapse = "+"), "\n")
-    return(salvo$modelo)
+    argumentos <- list(
+      x = preparados$dadosTreinamento, y = preparados$rotulosTreinamento,
+      trControl = paramsTreinamento, method = metodo,
+      metric = "Accuracy", tuneGrid = grade
+    )
+    if (metodo == "mlp") argumentos$maxit <- iteracoesMLP else argumentos$ntree <- arvoresRF
+    set.seed(123)
+    tic(paste(estrategia, toupper(metodo), "treino", max(lotesTreinamento)))
+    modelo <- do.call(caret::train, argumentos)
+    toc()
+    modelo
   }
 
-  argumentos <- list(
-    x = preparados$dadosTreinamento, y = preparados$rotulosTreinamento,
-    trControl = paramsTreinamento, method = metodo,
-    metric = if (usarKFold) "Mean_Sensitivity" else "Accuracy"
-  )
-  if (usarKFold) argumentos$tuneLength <- quantidadeConfiguracoes else
-    argumentos$tuneGrid <- grade
-  if (metodo == "mlp") argumentos$maxit <- iteracoesMLP else argumentos$ntree <- arvoresRF
-  set.seed(123)
-  tic(paste(estrategia, toupper(metodo), "treino", max(lotesTreinamento)))
-  modelo <- do.call(caret::train, argumentos)
-  toc()
-  attr(modelo, "assinaturaCheckpoint") <- assinatura
-  salvarCheckpoint(list(
-    assinatura = assinatura, modelo = modelo, configuracao = configuracaoTreino,
-    lotesTreinamento = lotesTreinamento,
-    normalizacao = preparados$normalizacaoParametros,
-    atributos = preparados$atributosSelecionados,
-    atributosConstantes = preparados$atributosConstantes
-  ), arquivo)
-  cat("Modelo salvo:", arquivo, "\n")
-  modelo
-}
-
-avaliarOuCarregar <- function(modelo, dadosTeste, rotulosTeste, nomeModelo,
-                              loteTeste, lotesTreinamento, estrategia) {
-  sementePredicao <- 123L
-  assinatura <- assinarObjeto(list(
-    modelo = attr(modelo, "assinaturaCheckpoint"), x = dadosTeste, y = rotulosTeste,
-    metricas = deparse(body(extrairMetricas)), sementePredicao = sementePredicao
-  ))
-  arquivo <- file.path(diretorioExecucao, "checkpoints", estrategia,
-                       paste0(nomeModelo, "_teste_", loteTeste, "_", assinatura, ".rds"))
-  resultado <- lerCheckpoint(arquivo, assinatura)
-  if (is.null(resultado) || !inherits(resultado$matConf, "confusionMatrix")) {
+  avaliarModelo <- function(modelo, dadosTeste, rotulosTeste, nomeModelo,
+                             loteTeste, lotesTreinamento, estrategia) {
     # A RF pode desempatar votos aleatoriamente, inclusive ao prever.
-    set.seed(sementePredicao)
+    set.seed(123)
     predicao <- factor(as.character(predict(modelo, dadosTeste)), levels = levels(rotulosTeste))
     stopifnot(!anyNA(predicao), length(predicao) == length(rotulosTeste))
     matriz <- confusionMatrix(predicao, rotulosTeste)
-    resultado <- list(
-      assinatura = assinatura, iteracao = loteTeste - 1L,
-      predicao = predicao, matConf = matriz,
+    list(
+      iteracao = loteTeste - 1L, predicao = predicao, matConf = matriz, modelo = modelo,
       metricas = extrairMetricas(matriz, nomeModelo, loteTeste, lotesTreinamento, estrategia)
     )
-    # Avaliacoes nao duplicam o modelo nos arquivos de progresso.
-    salvarCheckpoint(resultado, arquivo)
-    cat("Avaliacao salva:", estrategia, nomeModelo, "lote", loteTeste, "\n")
-  } else {
-    cat("Retomando avaliacao:", estrategia, nomeModelo, "lote", loteTeste, "\n")
   }
-  resultado$modelo <- modelo
-  resultado
-}
 
-# Encerrar os workers mesmo se algum treinamento falhar.
-tryCatch({
+  #Experimento de referência
+  # Ajustar o pre-processamento e os dois modelos uma unica vez no Lote 1.
+  # Nos lotes futuros, apenas aplicar as transformacoes e realizar predicoes.
+  print("Experimento de referencia: treino fixo no Lote 1")
+  preparacaoReferencia <- prepararDados(1, 2, cutoff = cutoffCorrelacao,
+                                        removerCorrelacao = removerCorrelacao)
 
-#Experimento de referência
-# Ajustar o pre-processamento e os dois modelos uma unica vez no Lote 1.
-# Nos lotes futuros, apenas aplicar as transformacoes e realizar predicoes.
-print("Experimento de referencia: treino fixo no Lote 1")
-preparacaoReferencia <- prepararDados(1, 2)
+  mlp.referencia <- treinarModelo(preparacaoReferencia, "mlp", "Referencia", 1L)
+  rf.referencia <- treinarModelo(preparacaoReferencia, "rf", "Referencia", 1L)
 
-mlp.referencia <- treinarOuCarregar(preparacaoReferencia, "mlp", "Referencia", 1L)
-rf.referencia <- treinarOuCarregar(preparacaoReferencia, "rf", "Referencia", 1L)
-
-resultadosMlpReferencia <- vector("list", 9)
-resultadosRfReferencia <- vector("list", 9)
-metricasReferencia <- list()
-niveisReferencia <- levels(preparacaoReferencia$rotulosTeste)
-atributosNormalizacaoReferencia <- setdiff(
-  atributos, preparacaoReferencia$atributosConstantes
-)
-
-# Medias macro calculadas sobre as classes presentes no lote de teste.
-# Uma classe presente, mas nunca predita, recebe F1 e sensibilidade iguais a zero.
-# Classes sem amostras reais permanecem na matriz, mas nao entram nessas medias.
-extrairMetricas <- function(matrizConfusao, modelo, loteTeste,
-                            lotesTreinamento = 1L, estrategia = "Referencia") {
-  matriz <- as.matrix(matrizConfusao$table)
-  verdadeirosPositivos <- diag(matriz)
-  amostrasReais <- colSums(matriz)
-  amostrasPreditas <- rowSums(matriz)
-  presentes <- amostrasReais > 0
-  f1 <- 2 * verdadeirosPositivos[presentes] /
-    (amostrasReais[presentes] + amostrasPreditas[presentes])
-  sensibilidade <- verdadeirosPositivos[presentes] / amostrasReais[presentes]
-
-  data.frame(
-    Estrategia = estrategia, Modelo = modelo,
-    LotesTreino = paste(lotesTreinamento, collapse = "+"), LoteTeste = loteTeste,
-    AmostrasTeste = sum(matriz), ClassesTeste = sum(presentes),
-    Acuracia = unname(matrizConfusao$overall["Accuracy"]),
-    F1Macro = mean(f1), SensibilidadeMacro = mean(sensibilidade)
+  resultadosMlpReferencia <- vector("list", 9)
+  resultadosRfReferencia <- vector("list", 9)
+  metricasReferencia <- list()
+  niveisReferencia <- levels(preparacaoReferencia$rotulosTeste)
+  atributosNormalizacaoReferencia <- setdiff(
+    atributos, preparacaoReferencia$atributosConstantes
   )
-}
 
-for (loteTeste in 2:10) {
-  cat("Referencia: avaliando Lote", loteTeste, "sem retreinamento\n")
-  loteReferencia <- datasets[[paste0("batch", loteTeste)]]
-  dadosTesteReferencia <- predict(
-    preparacaoReferencia$normalizacaoParametros,
-    loteReferencia[, atributosNormalizacaoReferencia, drop = FALSE]
-  )
-  dadosTesteReferencia <- dadosTesteReferencia[
-    , preparacaoReferencia$atributosSelecionados, drop = FALSE
-  ]
-  rotulosTesteReferencia <- factor(
-    make.names(as.character(loteReferencia$CLASS)), levels = niveisReferencia
-  )
-  iReferencia <- loteTeste - 1L
-  resultadosMlpReferencia[[iReferencia]] <- avaliarOuCarregar(
-    mlp.referencia, dadosTesteReferencia, rotulosTesteReferencia, "MLP", loteTeste, 1L, "Referencia"
-  )
-  resultadosRfReferencia[[iReferencia]] <- avaliarOuCarregar(
-    rf.referencia, dadosTesteReferencia, rotulosTesteReferencia, "RF", loteTeste, 1L, "Referencia"
-  )
-  metricasReferencia[[iReferencia]] <- rbind(
-    resultadosMlpReferencia[[iReferencia]]$metricas,
-    resultadosRfReferencia[[iReferencia]]$metricas
-  )
-}
-metricasReferencia <- do.call(rbind, metricasReferencia)
-rownames(metricasReferencia) <- NULL
-cat("\n--- Metricas do experimento de referencia ---\n")
-print(metricasReferencia, row.names = FALSE)
+  # Medias macro calculadas sobre as classes presentes no lote de teste.
+  # Uma classe presente, mas nunca predita, recebe F1 e sensibilidade iguais a zero.
+  # Classes sem amostras reais permanecem na matriz, mas nao entram nessas medias.
+  extrairMetricas <- function(matrizConfusao, modelo, loteTeste,
+                              lotesTreinamento = 1L, estrategia = "Referencia") {
+    matriz <- as.matrix(matrizConfusao$table)
+    verdadeirosPositivos <- diag(matriz)
+    amostrasReais <- colSums(matriz)
+    amostrasPreditas <- rowSums(matriz)
+    presentes <- amostrasReais > 0
+    f1 <- 2 * verdadeirosPositivos[presentes] /
+      (amostrasReais[presentes] + amostrasPreditas[presentes])
+    sensibilidade <- verdadeirosPositivos[presentes] / amostrasReais[presentes]
 
-# Comparar a evolucao das tres metricas, mantendo escala comum entre os modelos.
-dadosGraficoReferencia <- do.call(rbind, lapply(
-  c("Acuracia", "F1Macro", "SensibilidadeMacro"), function(metrica) {
-    data.frame(Modelo = metricasReferencia$Modelo,
-               LoteTeste = metricasReferencia$LoteTeste,
-               Metrica = metrica, Valor = metricasReferencia[[metrica]])
+    data.frame(
+      Estrategia = estrategia, Modelo = modelo,
+      LotesTreino = paste(lotesTreinamento, collapse = "+"), LoteTeste = loteTeste,
+      AmostrasTeste = sum(matriz), ClassesTeste = sum(presentes),
+      Acuracia = unname(matrizConfusao$overall["Accuracy"]),
+      F1Macro = mean(f1), SensibilidadeMacro = mean(sensibilidade)
+    )
   }
-))
-graficoReferencia <- ggplot(
-  dadosGraficoReferencia, aes(x = LoteTeste, y = Valor, color = Modelo)
-) +
-  geom_line(linewidth = 0.8) +
-  geom_point(size = 2) +
-  facet_wrap(~ Metrica, ncol = 1) +
-  scale_x_continuous(breaks = 2:10) +
-  scale_y_continuous(limits = c(0, 1), labels = function(x) paste0(100 * x, "%")) +
-  labs(title = "Referencia: modelos fixos treinados no Lote 1",
-       subtitle = if (usarKFold) "Treino com 10 folds; sem retreinamento nos lotes futuros" else
-         "Treino sem folds, com hiperparametros fixos; sem retreinamento",
-       x = "Lote de teste", y = "Desempenho", color = "Modelo") +
-  theme_minimal()
-print(graficoReferencia)
 
-diretorioReferencia <- file.path(diretorioExecucao, "referencia")
-dir.create(diretorioReferencia, recursive = TRUE, showWarnings = FALSE)
-write.csv(metricasReferencia, file.path(diretorioReferencia, "metricas.csv"),
-          row.names = FALSE)
-ggsave(file.path(diretorioReferencia, "evolucao_temporal.png"), graficoReferencia,
-       width = 9, height = 8, dpi = 300)
+  for (loteTeste in 2:10) {
+    cat("Referencia: avaliando Lote", loteTeste, "sem retreinamento\n")
+    loteReferencia <- datasets[[paste0("batch", loteTeste)]]
+    dadosTesteReferencia <- predict(
+      preparacaoReferencia$normalizacaoParametros,
+      loteReferencia[, atributosNormalizacaoReferencia, drop = FALSE]
+    )
+    dadosTesteReferencia <- dadosTesteReferencia[
+      , preparacaoReferencia$atributosSelecionados, drop = FALSE
+    ]
+    rotulosTesteReferencia <- factor(
+      make.names(as.character(loteReferencia$CLASS)), levels = niveisReferencia
+    )
+    iReferencia <- loteTeste - 1L
+    resultadosMlpReferencia[[iReferencia]] <- avaliarModelo(
+      mlp.referencia, dadosTesteReferencia, rotulosTesteReferencia, "MLP", loteTeste, 1L, "Referencia"
+    )
+    resultadosRfReferencia[[iReferencia]] <- avaliarModelo(
+      rf.referencia, dadosTesteReferencia, rotulosTesteReferencia, "RF", loteTeste, 1L, "Referencia"
+    )
+    metricasReferencia[[iReferencia]] <- rbind(
+      resultadosMlpReferencia[[iReferencia]]$metricas,
+      resultadosRfReferencia[[iReferencia]]$metricas
+    )
+  }
+  metricasReferencia <- do.call(rbind, metricasReferencia)
+  rownames(metricasReferencia) <- NULL
+  cat("\n--- Metricas do experimento de referencia ---\n")
+  print(metricasReferencia, row.names = FALSE)
 
-#Treinamento por janela expandida
-resultadosMlpJanExp <- list()
-resultadosRfJanExp <- list()
-metricasJanExp <- vector("list", 9)
+  # Comparar a evolucao das tres metricas, mantendo escala comum entre os modelos.
+  dadosGraficoReferencia <- do.call(rbind, lapply(
+    c("Acuracia", "F1Macro", "SensibilidadeMacro"), function(metrica) {
+      data.frame(Modelo = metricasReferencia$Modelo,
+                 LoteTeste = metricasReferencia$LoteTeste,
+                 Metrica = metrica, Valor = metricasReferencia[[metrica]])
+    }
+  ))
+  graficoReferencia <- ggplot(
+    dadosGraficoReferencia, aes(x = LoteTeste, y = Valor, color = Modelo)
+  ) +
+    geom_line(linewidth = 0.8) +
+    geom_point(size = 2) +
+    facet_wrap(~ Metrica, ncol = 1) +
+    scale_x_continuous(breaks = 2:10) +
+    scale_y_continuous(limits = c(0, 1), labels = function(x) paste0(100 * x, "%")) +
+    labs(title = "Referencia: modelos fixos treinados no Lote 1",
+         subtitle = paste(rotuloCorrelacao, "| Treino fixo, sem folds"),
+         x = "Lote de teste", y = "Desempenho", color = "Modelo") +
+    theme_minimal()
+  print(graficoReferencia)
 
-print("Treinamento por janela expandida")
-for (i in iteracoesExpandida){
-  print(sprintf("Iteracao %d",i))
-  dadosJanExp = prepararDados(1:i, i+1)
-  mlp.modelo <- treinarOuCarregar(dadosJanExp, "mlp", "Expandida", 1:i)
-  rf.modelo <- treinarOuCarregar(dadosJanExp, "rf", "Expandida", 1:i)
-  resultadosMlpJanExp[[i]] <- avaliarOuCarregar(
-    mlp.modelo, dadosJanExp$dadosTeste, dadosJanExp$rotulosTeste, "MLP", i + 1L, 1:i, "Expandida"
+  #Treinamento por janela expandida
+  resultadosMlpJanExp <- list()
+  resultadosRfJanExp <- list()
+  metricasJanExp <- vector("list", 9)
+
+  print("Treinamento por janela expandida")
+  for (i in iteracoesExpandida){
+    print(sprintf("Iteracao %d",i))
+    dadosJanExp = prepararDados(1:i, i+1, cutoff = cutoffCorrelacao,
+                                removerCorrelacao = removerCorrelacao)
+    mlp.modelo <- treinarModelo(dadosJanExp, "mlp", "Expandida", 1:i)
+    rf.modelo <- treinarModelo(dadosJanExp, "rf", "Expandida", 1:i)
+    resultadosMlpJanExp[[i]] <- avaliarModelo(
+      mlp.modelo, dadosJanExp$dadosTeste, dadosJanExp$rotulosTeste, "MLP", i + 1L, 1:i, "Expandida"
+    )
+    resultadosRfJanExp[[i]] <- avaliarModelo(
+      rf.modelo, dadosJanExp$dadosTeste, dadosJanExp$rotulosTeste, "RF", i + 1L, 1:i, "Expandida"
+    )
+    metricasJanExp[[i]] <- rbind(
+      resultadosMlpJanExp[[i]]$metricas, resultadosRfJanExp[[i]]$metricas
+    )
+    print("")
+  }
+  metricasJanExp <- do.call(rbind, metricasJanExp)
+  rownames(metricasJanExp) <- NULL
+  print("Fim do treinamento por janela expandida")
+
+  #Treinamento por janela deslizante
+  resultadosMlpJanDesl <- list()
+  resultadosRfJanDesl <- list()
+  metricasJanDesl <- vector("list", 9)
+
+  print("Treinamento por janela deslizante")
+  for (i in iteracoesDeslizante){
+    print(sprintf("Iteracao %d",i))
+    dadosJanDesl = prepararDados(i, i+1, cutoff = cutoffCorrelacao,
+                                 removerCorrelacao = removerCorrelacao)
+    mlp.modelo <- treinarModelo(dadosJanDesl, "mlp", "Deslizante", i)
+    rf.modelo <- treinarModelo(dadosJanDesl, "rf", "Deslizante", i)
+    resultadosMlpJanDesl[[i]] <- avaliarModelo(
+      mlp.modelo, dadosJanDesl$dadosTeste, dadosJanDesl$rotulosTeste, "MLP", i + 1L, i, "Deslizante"
+    )
+    resultadosRfJanDesl[[i]] <- avaliarModelo(
+      rf.modelo, dadosJanDesl$dadosTeste, dadosJanDesl$rotulosTeste, "RF", i + 1L, i, "Deslizante"
+    )
+    metricasJanDesl[[i]] <- rbind(
+      resultadosMlpJanDesl[[i]]$metricas, resultadosRfJanDesl[[i]]$metricas
+    )
+    print("")
+  }
+  metricasJanDesl <- do.call(rbind, metricasJanDesl)
+  rownames(metricasJanDesl) <- NULL
+  print("Fim do treinamento por janela deslizante")
+
+  ################################################################################
+  # 5. AVALIACAO FINAL E COMPARACAO DAS ESTRATEGIAS                               #
+  ################################################################################
+  metricasFinais <- rbind(metricasReferencia, metricasJanExp, metricasJanDesl)
+  rownames(metricasFinais) <- NULL
+  nomesMetricas <- c("Acuracia", "F1Macro", "SensibilidadeMacro")
+  valoresMetricas <- as.matrix(metricasFinais[, nomesMetricas])
+  stopifnot(nrow(metricasFinais) == 54L,
+            all(is.finite(valoresMetricas)),
+            all(valoresMetricas >= 0 & valoresMetricas <= 1))
+  cat("\n--- Resultados finais por lote ---\n")
+  print(metricasFinais, row.names = FALSE)
+
+  # Media simples: cada um dos nove lotes tem o mesmo peso neste resumo.
+  resumoFinal <- aggregate(
+    metricasFinais[, nomesMetricas],
+    by = metricasFinais[, c("Estrategia", "Modelo")], FUN = mean
   )
-  resultadosRfJanExp[[i]] <- avaliarOuCarregar(
-    rf.modelo, dadosJanExp$dadosTeste, dadosJanExp$rotulosTeste, "RF", i + 1L, 1:i, "Expandida"
+  cat("\n--- Medias das metricas entre os nove lotes ---\n")
+  print(resumoFinal, row.names = FALSE)
+
+  dadosGraficoFinal <- do.call(rbind, lapply(nomesMetricas, function(metrica) {
+    data.frame(Estrategia = metricasFinais$Estrategia,
+               Modelo = metricasFinais$Modelo, LoteTeste = metricasFinais$LoteTeste,
+               Metrica = metrica, Valor = metricasFinais[[metrica]])
+  }))
+  dadosGraficoFinal$Estrategia <- factor(
+    dadosGraficoFinal$Estrategia, levels = c("Referencia", "Expandida", "Deslizante")
   )
-  metricasJanExp[[i]] <- rbind(
-    resultadosMlpJanExp[[i]]$metricas, resultadosRfJanExp[[i]]$metricas
+  graficoComparacao <- ggplot(
+    dadosGraficoFinal,
+    aes(x = LoteTeste, y = Valor, color = Estrategia, linetype = Estrategia)
+  ) +
+    geom_line(linewidth = 0.8) +
+    geom_point(size = 1.8) +
+    facet_grid(Metrica ~ Modelo) +
+    scale_x_continuous(breaks = 2:10) +
+    scale_y_continuous(limits = c(0, 1), labels = function(x) paste0(100 * x, "%")) +
+    labs(title = "Comparacao temporal das estrategias de treinamento",
+         subtitle = paste(rotuloCorrelacao, "| Treino sem folds, com hiperparametros fixos"),
+         x = "Lote de teste", y = "Desempenho", color = "Estrategia", linetype = "Estrategia") +
+    theme_minimal() +
+    theme(legend.position = "bottom")
+  print(graficoComparacao)
+
+  # Organizar as matrizes no ambiente do R para consulta posterior.
+  matrizesFinais <- lapply(list(
+    Referencia_MLP = resultadosMlpReferencia, Referencia_RF = resultadosRfReferencia,
+    Expandida_MLP = resultadosMlpJanExp, Expandida_RF = resultadosRfJanExp,
+    Deslizante_MLP = resultadosMlpJanDesl, Deslizante_RF = resultadosRfJanDesl
+  ), function(resultados) {
+    setNames(lapply(resultados, function(resultado) resultado$matConf$table),
+             paste0("Lote", 2:10))
+  })
+  cat("\nExperimento completo concluido. Resultados disponiveis no ambiente do R.\n")
+
+  list(
+    metricasReferencia = metricasReferencia, metricasJanExp = metricasJanExp,
+    metricasJanDesl = metricasJanDesl, metricasFinais = metricasFinais,
+    resumoFinal = resumoFinal, matrizesFinais = matrizesFinais,
+    graficoReferencia = graficoReferencia, graficoComparacao = graficoComparacao,
+    resultadosMlpReferencia = resultadosMlpReferencia, resultadosRfReferencia = resultadosRfReferencia,
+    resultadosMlpJanExp = resultadosMlpJanExp, resultadosRfJanExp = resultadosRfJanExp,
+    resultadosMlpJanDesl = resultadosMlpJanDesl, resultadosRfJanDesl = resultadosRfJanDesl
   )
-  print("")
 }
-metricasJanExp <- do.call(rbind, metricasJanExp)
-rownames(metricasJanExp) <- NULL
-print("Fim do treinamento por janela expandida")
-
-#Treinamento por janela deslizante
-resultadosMlpJanDesl <- list()
-resultadosRfJanDesl <- list()
-metricasJanDesl <- vector("list", 9)
-
-print("Treinamento por janela deslizante")
-for (i in iteracoesDeslizante){
-  print(sprintf("Iteracao %d",i))
-  dadosJanDesl = prepararDados(i, i+1)
-  mlp.modelo <- treinarOuCarregar(dadosJanDesl, "mlp", "Deslizante", i)
-  rf.modelo <- treinarOuCarregar(dadosJanDesl, "rf", "Deslizante", i)
-  resultadosMlpJanDesl[[i]] <- avaliarOuCarregar(
-    mlp.modelo, dadosJanDesl$dadosTeste, dadosJanDesl$rotulosTeste, "MLP", i + 1L, i, "Deslizante"
-  )
-  resultadosRfJanDesl[[i]] <- avaliarOuCarregar(
-    rf.modelo, dadosJanDesl$dadosTeste, dadosJanDesl$rotulosTeste, "RF", i + 1L, i, "Deslizante"
-  )
-  metricasJanDesl[[i]] <- rbind(
-    resultadosMlpJanDesl[[i]]$metricas, resultadosRfJanDesl[[i]]$metricas
-  )
-  print("")
-}
-metricasJanDesl <- do.call(rbind, metricasJanDesl)
-rownames(metricasJanDesl) <- NULL
-print("Fim do treinamento por janela deslizante")
-
-}, finally = {
-  if (!is.null(clusters)) stopCluster(clusters)
-  registerDoSEQ()
-})
 
 ################################################################################
-# 5. AVALIACAO FINAL E COMPARACAO DAS ESTRATEGIAS                               #
+# 6. COMPARACAO COM E SEM REMOCAO POR CORRELACAO                                 #
 ################################################################################
-metricasFinais <- rbind(metricasReferencia, metricasJanExp, metricasJanDesl)
-rownames(metricasFinais) <- NULL
-nomesMetricas <- c("Acuracia", "F1Macro", "SensibilidadeMacro")
-valoresMetricas <- as.matrix(metricasFinais[, nomesMetricas])
-stopifnot(nrow(metricasFinais) == 54L,
-          all(is.finite(valoresMetricas)),
-          all(valoresMetricas >= 0 & valoresMetricas <= 1))
-cat("\n--- Resultados finais por lote ---\n")
-print(metricasFinais, row.names = FALSE)
+resumirCorrelacao <- function(metricas) {
+  grupos <- unique(metricas[, c("Estrategia", "Modelo")])
+  do.call(rbind, lapply(seq_len(nrow(grupos)), function(i) {
+    grupo <- metricas[metricas$Estrategia == grupos$Estrategia[i] &
+                       metricas$Modelo == grupos$Modelo[i], ]
+    do.call(rbind, lapply(c("Acuracia", "F1Macro", "SensibilidadeMacro"), function(metrica) {
+      valores <- grupo[[metrica]]
+      data.frame(Estrategia = grupos$Estrategia[i], Modelo = grupos$Modelo[i],
+                 Metrica = metrica, Media = mean(valores), PiorValor = min(valores),
+                 PiorLote = grupo$LoteTeste[which.min(valores)])
+    }))
+  }))
+}
 
-# Media simples: cada um dos nove lotes tem o mesmo peso neste resumo.
-resumoFinal <- aggregate(
-  metricasFinais[, nomesMetricas],
-  by = metricasFinais[, c("Estrategia", "Modelo")], FUN = mean
-)
-cat("\n--- Medias das metricas entre os nove lotes ---\n")
-print(resumoFinal, row.names = FALSE)
+compararMetricasCorrelacao <- function(comRemocao, semRemocao) {
+  # Exigir os mesmos modelos, estrategias, lotes e amostras nas duas versoes.
+  chaves <- c("Estrategia", "Modelo", "LoteTeste")
+  pareados <- merge(comRemocao[, c(chaves, "AmostrasTeste")],
+                    semRemocao[, c(chaves, "AmostrasTeste")], by = chaves)
+  stopifnot(nrow(pareados) == nrow(comRemocao), nrow(pareados) == nrow(semRemocao),
+            all(pareados$AmostrasTeste.x == pareados$AmostrasTeste.y))
+  merge(resumirCorrelacao(comRemocao), resumirCorrelacao(semRemocao),
+        by = c("Estrategia", "Modelo", "Metrica"),
+        suffixes = c("ComRemocao", "SemRemocao"))
+}
 
-dadosGraficoFinal <- do.call(rbind, lapply(nomesMetricas, function(metrica) {
-  data.frame(Estrategia = metricasFinais$Estrategia,
-             Modelo = metricasFinais$Modelo, LoteTeste = metricasFinais$LoteTeste,
-             Metrica = metrica, Valor = metricasFinais[[metrica]])
-}))
-dadosGraficoFinal$Estrategia <- factor(
-  dadosGraficoFinal$Estrategia, levels = c("Referencia", "Expandida", "Deslizante")
-)
-graficoComparacao <- ggplot(
-  dadosGraficoFinal,
-  aes(x = LoteTeste, y = Valor, color = Estrategia, linetype = Estrategia)
-) +
-  geom_line(linewidth = 0.8) +
-  geom_point(size = 1.8) +
-  facet_grid(Metrica ~ Modelo) +
-  scale_x_continuous(breaks = 2:10) +
-  scale_y_continuous(limits = c(0, 1), labels = function(x) paste0(100 * x, "%")) +
-  labs(title = "Comparacao temporal das estrategias de treinamento",
-       subtitle = if (usarKFold) "Treino com validacao interna de 10 folds" else
-         "Treino sem folds, com hiperparametros fixos",
-       x = "Lote de teste", y = "Desempenho", color = "Estrategia", linetype = "Estrategia") +
-  theme_minimal() +
-  theme(legend.position = "bottom")
-print(graficoComparacao)
+stopifnot(is.logical(compararCorrelacao), length(compararCorrelacao) == 1L,
+          !is.na(compararCorrelacao), is.logical(removerCorrelacao),
+          length(removerCorrelacao) == 1L, !is.na(removerCorrelacao))
+resultadosPorCorrelacao <- list()
+if (compararCorrelacao) {
+  resultadosPorCorrelacao$ComRemocao <- executarExperimento(TRUE)
+  resultadosPorCorrelacao$SemRemocao <- executarExperimento(FALSE)
+  comparativoCorrelacao <- compararMetricasCorrelacao(
+    resultadosPorCorrelacao$ComRemocao$metricasFinais,
+    resultadosPorCorrelacao$SemRemocao$metricasFinais
+  )
+  comparativoMedias <- with(comparativoCorrelacao, data.frame(
+    Estrategia, Modelo, Metrica,
+    ComRemocao_pct = round(100 * MediaComRemocao, 2),
+    SemRemocao_pct = round(100 * MediaSemRemocao, 2),
+    GanhoSemRemocao_pp = round(100 * (MediaSemRemocao - MediaComRemocao), 2)
+  ))
+  comparativoPioresLotes <- with(comparativoCorrelacao, data.frame(
+    Estrategia, Modelo, Metrica,
+    ComRemocao_pct = round(100 * PiorValorComRemocao, 2), LoteCom = PiorLoteComRemocao,
+    SemRemocao_pct = round(100 * PiorValorSemRemocao, 2), LoteSem = PiorLoteSemRemocao,
+    GanhoSemRemocao_pp = round(100 * (PiorValorSemRemocao - PiorValorComRemocao), 2)
+  ))
+  cat("\n=== COMPARATIVO: MEDIAS ENTRE OS NOVE LOTES (EM %) ===\n")
+  print(comparativoMedias, row.names = FALSE)
+  cat("\n=== COMPARATIVO: PIOR LOTE DE CADA VERSAO (EM %) ===\n")
+  print(comparativoPioresLotes, row.names = FALSE)
+  cat("Ganho positivo em p.p. indica melhora ao desativar a remocao.\n")
+  cat("Em caso de empate no pior valor, e mostrado o primeiro lote correspondente.\n")
+} else {
+  chave <- if (removerCorrelacao) "ComRemocao" else "SemRemocao"
+  resultadosPorCorrelacao[[chave]] <- executarExperimento(removerCorrelacao)
+}
 
-diretorioFinal <- file.path(diretorioExecucao, "comparacao")
-dir.create(diretorioFinal, recursive = TRUE, showWarnings = FALSE)
-write.csv(metricasFinais, file.path(diretorioFinal, "metricas_por_lote.csv"), row.names = FALSE)
-write.csv(resumoFinal, file.path(diretorioFinal, "medias_por_estrategia.csv"), row.names = FALSE)
-ggsave(file.path(diretorioFinal, "comparacao_temporal.png"), graficoComparacao,
-       width = 12, height = 9, dpi = 300)
-
-# Guardar as matrizes separadamente dos modelos para consulta posterior.
-matrizesFinais <- lapply(list(
-  Referencia_MLP = resultadosMlpReferencia, Referencia_RF = resultadosRfReferencia,
-  Expandida_MLP = resultadosMlpJanExp, Expandida_RF = resultadosRfJanExp,
-  Deslizante_MLP = resultadosMlpJanDesl, Deslizante_RF = resultadosRfJanDesl
-), function(resultados) {
-  setNames(lapply(resultados, function(resultado) resultado$matConf$table),
-           paste0("Lote", 2:10))
-})
-saveRDS(matrizesFinais, file.path(diretorioFinal, "matrizes_confusao.rds"))
-cat("\nExperimento completo concluido. Arquivos salvos em", diretorioFinal, "\n")
+# Manter os nomes anteriores acessiveis no ambiente para a versao selecionada.
+chaveSelecionada <- if (removerCorrelacao) "ComRemocao" else "SemRemocao"
+invisible(list2env(resultadosPorCorrelacao[[chaveSelecionada]], envir = environment()))

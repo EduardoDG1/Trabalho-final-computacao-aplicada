@@ -40,8 +40,7 @@ tambem permanecem fixas, ajustadas no Lote 1. As matrizes de confusao ficam em
 `resultadosMlpReferencia` e `resultadosRfReferencia`; as metricas, em
 `metricasReferencia`; e o grafico, em `graficoReferencia`.
 
-O CSV e o grafico PNG da referencia sao salvos na subpasta `referencia/` da
-execucao. F1 Macro e sensibilidade Macro
+F1 Macro e sensibilidade Macro
 sao calculados sobre as classes presentes no lote de teste, preservando as seis
 classes na matriz de confusao.
 
@@ -50,48 +49,47 @@ expandida e nove de janela deslizante, para MLP e Random Forest. Sao mantidas
 500 iteracoes na MLP e 500 arvores na RF. A normalizacao e a selecao de atributos sao
 reajustadas apenas no treino de cada rodada adaptativa.
 
-As flags ficam no inicio de `script.R`:
-
-```r
-usarKFold <- FALSE
-retomarProgresso <- TRUE
-neuroniosMLPSemFolds <- 5L
-```
-
-Com `usarKFold = FALSE`, o treinamento usa `method = "none"`, sem validacao
-cruzada e sem busca automatica de hiperparametros. A MLP usa uma camada oculta
+O treinamento usa `method = "none"`, sem validacao cruzada e sem busca
+automatica de hiperparametros. A MLP usa uma camada oculta
 com 5 neuronios; a RF usa `mtry = floor(sqrt(p))`, onde `p` e o numero de atributos
 selecionados no treino da rodada. Essas configuracoes sao fixadas sem consultar
 os lotes de teste. A avaliacao temporal nos lotes futuros continua sendo feita.
-Com `usarKFold = TRUE`, volta a busca de dez configuracoes usando dez folds.
-
-Os resultados e checkpoints ficam em `Resultados/sem_folds/` ou
-`Resultados/com_folds/`, conforme a flag. Os arquivos antigos em
-`Resultados/referencia/` permanecem como registros da execucao anterior.
-
-O progresso e salvo automaticamente apos cada modelo treinado e cada avaliacao,
-na subpasta `checkpoints/`. Para retomar, execute novamente `source("script.R")`
-com `retomarProgresso = TRUE`. Modelos e avaliacoes compativeis sao carregados,
-e as etapas ainda nao concluidas sao executadas. Dados, pre-processamento,
-configuracoes e versoes dos pacotes sao considerados na identificacao dos modelos;
-os dados de teste e o calculo das metricas tambem identificam cada avaliacao.
-
-Um treinamento interrompido antes de terminar precisa ser refeito; os modelos
-anteriores ja salvos sao preservados. Progresso de execucoes antigas que nao foi
-salvo nao e recuperado automaticamente. `retomarProgresso = FALSE` ignora os
-checkpoints existentes e refaz o experimento, salvando os novos resultados.
 
 A secao 5 compara as tres estrategias nos mesmos lotes e com as mesmas metricas.
 `metricasFinais` contem as 54 avaliacoes (3 estrategias x 2 modelos x 9 lotes),
 `resumoFinal` contem as medias simples entre lotes e `graficoComparacao` apresenta
-a evolucao temporal por modelo. Ao concluir, os arquivos ficam na subpasta
-`comparacao/` da execucao selecionada:
+a evolucao temporal por modelo. `matrizesFinais` organiza as matrizes de confusao
+por estrategia, modelo e lote.
 
-- `metricas_por_lote.csv`
-- `medias_por_estrategia.csv`
-- `comparacao_temporal.png`
-- `matrizes_confusao.rds` (leitura com `readRDS()`)
+Os resultados ficam apenas no ambiente do R e os graficos sao exibidos no
+RStudio. O script nao salva nem carrega arquivos de resultados ou progresso.
+Cada execucao realiza novamente todos os treinamentos. Os arquivos gerados em
+execucoes anteriores permanecem na pasta `Resultados/`.
 
-Com folds ligados, a execucao pode levar tempo devido ao ajuste dos
-hiperparametros em cada rodada. Os workers paralelos sao usados apenas nesse
-modo e sao encerrados tambem se ocorrer um erro de treinamento.
+Para testar o efeito da selecao por correlacao, ajuste no inicio do script:
+
+```r
+compararCorrelacao <- TRUE
+removerCorrelacao <- FALSE
+cutoffCorrelacao <- 0.95
+```
+
+Com `compararCorrelacao = TRUE`, sao executados os dois experimentos completos:
+com e sem remocao por correlacao. O console mostra, por estrategia, modelo e
+metrica, a media entre os nove lotes e o pior valor com o lote correspondente.
+Os valores sao apresentados em porcentagem; o ganho da versao sem remocao,
+em pontos percentuais. O pior lote pode ser diferente entre as versoes.
+
+`comparativoMedias`, `comparativoPioresLotes` e `comparativoCorrelacao` ficam no
+ambiente. `resultadosPorCorrelacao$ComRemocao` e
+`resultadosPorCorrelacao$SemRemocao` preservam as tabelas, modelos, matrizes e
+graficos de cada versao. Os nomes anteriores, como `metricasFinais`, apontam
+para a versao escolhida por `removerCorrelacao`.
+
+Para executar somente uma versao, use `compararCorrelacao = FALSE` e escolha
+`removerCorrelacao = TRUE` (remover) ou `FALSE` (preservar). A normalizacao e a
+remocao de atributos constantes no treino continuam em ambas as versoes.
+Os lotes, sementes e demais hiperparametros seguem a mesma regra; na RF,
+`mtry` continua sendo calculado a partir da quantidade de atributos da versao.
+A comparacao completa realiza 76 treinamentos e 108 avaliacoes e leva mais
+tempo do que executar apenas uma versao. Nao ha K-fold nem salvamento automatico.
