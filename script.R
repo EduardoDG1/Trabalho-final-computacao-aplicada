@@ -1,4 +1,5 @@
 library(caret)
+library(doParallel)
 library(ggplot2)
 library(tictoc)
 
@@ -6,8 +7,7 @@ rm(list=ls())
 
 set.seed(123)
 
-# Hiperparametros fixos, sem validacao cruzada nem busca automatica.
-neuroniosMLP <- 5L
+# Busca de hiperparametros com validacao cruzada de 10 folds.
 
 # TRUE executa as duas versoes e imprime o comparativo ao final.
 compararCorrelacao <- TRUE
@@ -354,17 +354,35 @@ executarExperimento <- function(removerCorrelacao) {
   modelLookup("mlp")
   modelLookup("rf")
 
-  paramsTreinamento <- trainControl(method = "none", classProbs = FALSE, allowParallel = FALSE)
+  # Validacao cruzada estratificada com 10 folds e metricas multiclasse.
+  # O caret executa as reamostragens em paralelo quando ha backend registrado.
+  paramsTreinamento <- trainControl(
+    method = "cv",
+    number = 10,
+    summaryFunction = multiClassSummary,
+    classProbs = TRUE,
+    allowParallel = TRUE
+  )
 
   treinarModelo <- function(preparados, metodo, estrategia, lotesTreinamento) {
-    grade <- if (metodo == "mlp") data.frame(size = neuroniosMLP) else
-      data.frame(mtry = max(1L, floor(sqrt(ncol(preparados$dadosTreinamento)))))
     argumentos <- list(
-      x = preparados$dadosTreinamento, y = preparados$rotulosTreinamento,
-      trControl = paramsTreinamento, method = metodo,
-      metric = "Accuracy", tuneGrid = grade
+      x = preparados$dadosTreinamento,
+      y = preparados$rotulosTreinamento,
+      trControl = paramsTreinamento,
+      method = metodo,
+      metric = "Mean_Sensitivity",
+      tuneLength = 10
     )
-    if (metodo == "mlp") argumentos$maxit <- iteracoesMLP else argumentos$ntree <- arvoresRF
+
+    if (metodo == "mlp") {
+      argumentos$maxit <- iteracoesMLP
+    } else if (metodo == "rf") {
+      argumentos$ntree <- arvoresRF
+    } else {
+      stop("Metodo de treinamento nao reconhecido: ", metodo)
+    }
+
+    # Reiniciar a semente antes de cada ajuste, inclusive em cada janela.
     set.seed(123)
     tic(paste(estrategia, toupper(metodo), "treino", max(lotesTreinamento)))
     modelo <- do.call(caret::train, argumentos)
@@ -632,6 +650,15 @@ stopifnot(is.logical(compararCorrelacao), length(compararCorrelacao) == 1L,
           !is.na(compararCorrelacao), is.logical(removerCorrelacao),
           length(removerCorrelacao) == 1L, !is.na(removerCorrelacao))
 resultadosPorCorrelacao <- list()
+
+# Registrar o backend paralelo para os ajustes do caret.
+# Reserva um nucleo para o sistema quando houver mais de um disponivel.
+numeroCores <- parallel::detectCores(logical = FALSE)
+if (is.na(numeroCores) || numeroCores < 1L) numeroCores <- 1L
+numeroWorkers <- max(1L, numeroCores - 1L)
+clusters <- parallel::makePSOCKcluster(numeroWorkers)
+doParallel::registerDoParallel(clusters)
+
 if (compararCorrelacao) {
   resultadosPorCorrelacao$ComRemocao <- executarExperimento(TRUE)
   resultadosPorCorrelacao$SemRemocao <- executarExperimento(FALSE)
@@ -661,6 +688,10 @@ if (compararCorrelacao) {
   chave <- if (removerCorrelacao) "ComRemocao" else "SemRemocao"
   resultadosPorCorrelacao[[chave]] <- executarExperimento(removerCorrelacao)
 }
+
+# Encerrar os workers e restaurar a execucao sequencial.
+parallel::stopCluster(clusters)
+foreach::registerDoSEQ()
 
 # Manter os nomes anteriores acessiveis no ambiente para a versao selecionada.
 chaveSelecionada <- if (removerCorrelacao) "ComRemocao" else "SemRemocao"
