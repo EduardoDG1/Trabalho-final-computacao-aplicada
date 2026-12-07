@@ -1,0 +1,270 @@
+\documentclass[manuscript,screen,review]{acmart}
+
+\setcopyright{none}
+\settopmatter{printacmref=false}
+
+\begin{filecontents*}{referencias-relatorio-drift-atualizadas.bib}
+@article{vergara2012,
+  author = {Vergara, Alexander and Vembu, Shankar and Ayhan, Tuba and
+            Ryan, Margaret A. and Homer, Margie L. and Huerta, Ram{\'o}n},
+  title = {Chemical Gas Sensor Drift Compensation Using Classifier Ensembles},
+  journal = {Sensors and Actuators B: Chemical},
+  year = {2012},
+  volume = {166--167},
+  pages = {320--329},
+  doi = {10.1016/j.snb.2012.01.074}
+}
+
+@article{gumapac2026,
+  author = {Gumapac, Bem},
+  title = {Uncertainty-Aware Cross-Dataset Reliability Screening of Machine
+           Learning Models for Drift-Affected Gas Sensor Arrays Under Missing
+           and Corrupted Channels},
+  journal = {Engineering Proceedings},
+  year = {2026},
+  volume = {163},
+  number = {1},
+  articleno = {41},
+  doi = {10.3390/engproc2026163041}
+}
+
+@article{lin2026,
+  author = {Lin, Juntao and Zhan, Xianghao},
+  title = {Sensor-Drift Compensation in Electronic-Nose-Based Gas Recognition
+           Using Knowledge Distillation},
+  journal = {Informatics},
+  year = {2026},
+  volume = {13},
+  number = {1},
+  articleno = {15},
+  doi = {10.3390/informatics13010015}
+}
+
+@article{dong2021,
+  author = {Dong, Xiaorui and Han, Shijing and Wang, Ancheng and Shang, Kai},
+  title = {Online Inertial Machine Learning for Sensor Array Long-Term
+           Drift Compensation},
+  journal = {Chemosensors},
+  year = {2021},
+  volume = {9},
+  number = {12},
+  articleno = {353},
+  doi = {10.3390/chemosensors9120353}
+}
+
+@article{zhang2022,
+  author = {Zhang, Yuelin and Xiang, Sihao and Wang, Zehuan and Peng, Xiaoyan
+            and Tian, Yutong and Duan, Shukai and Yan, Jia},
+  title = {{TDACNN}: Target-Domain-Free Domain Adaptation Convolutional
+           Neural Network for Drift Compensation in Gas Sensors},
+  journal = {Sensors and Actuators B: Chemical},
+  year = {2022},
+  volume = {361},
+  articleno = {131739},
+  doi = {10.1016/j.snb.2022.131739}
+}
+\end{filecontents*}
+
+\begin{document}
+
+\title{Classificação de gases sob deriva de sensores:
+       comparação entre MLP e Random Forest}
+
+\author{Eduardo Fazenda Tavares}
+\author{Eduardo Dalbem Gianechini}
+\author{Igor Cechinato}
+\affiliation{%
+  \institution{Universidade de Caxias do Sul}
+  \city{Caxias do Sul}
+  \country{Brasil}
+}
+
+\begin{abstract}
+Este trabalho investiga a classificação de gases sob deriva de sensores
+por meio da comparação entre um perceptron multicamadas (MLP) e um
+Random Forest. O protocolo experimental utiliza os dez lotes
+cronológicos da base Gas Sensor Array Drift. Como referência, os
+modelos são treinados no primeiro lote e avaliados nos lotes seguintes
+sem retreinamento. A avaliação por validação temporal progressiva
+(\textit{forward chaining}) compara uma janela expansiva, que usa
+todos os lotes anteriores, com uma janela deslizante de um lote, que
+usa apenas o lote imediatamente anterior. Em ambas as estratégias,
+cada modelo é treinado com os dados da janela e testado no lote
+seguinte. O objetivo é investigar em que medida cada estratégia
+preserva o desempenho dos classificadores ao longo do tempo.
+\end{abstract}
+
+\ccsdesc[500]{Computing methodologies~Supervised learning by classification}
+\keywords{nariz eletrônico, deriva de sensores, classificação de gases,
+validação temporal, perceptron multicamadas, Random Forest}
+
+\maketitle
+
+\section{Introdução}
+
+Um nariz eletrônico é um sistema de sensoriamento químico que combina
+um arranjo de sensores com métodos de reconhecimento de padrões para
+distinguir gases e compostos orgânicos voláteis (COVs). A resposta
+conjunta dos sensores fornece um padrão característico da substância
+analisada. Essa tecnologia tem aplicações no controle de qualidade
+de alimentos, no monitoramento ambiental e na detecção de gases em
+processos industriais~\cite{vergara2012,zhang2022}.
+
+A deriva de sensores (\textit{sensor drift}) consiste na alteração
+progressiva da resposta do sensor ao longo do tempo, inclusive quando
+ele é exposto ao mesmo gás em condições comparáveis. O envelhecimento
+dos materiais sensíveis e a contaminação da superfície podem contribuir
+para esse fenômeno. Variações de temperatura e umidade também podem
+alterar a resposta medida durante a operação. Essas mudanças podem
+deslocar a distribuição dos atributos e reduzir a capacidade de um
+classificador treinado com medições antigas de reconhecer amostras
+coletadas posteriormente~\cite{vergara2012,lin2026}.
+
+Este trabalho avalia em que medida o retreinamento com dados recentes
+ajuda a preservar o desempenho do MLP e do Random Forest na
+classificação de seis gases. O estudo utiliza a base Gas Sensor Array
+Drift, que contém 13.910 medições de 16 sensores de óxido metálico,
+organizadas em dez lotes ao longo de 36 meses~\cite{vergara2012}.
+A avaliação compara uma referência sem retreinamento com duas
+estratégias de atualização. A janela expansiva incorpora todos os
+lotes anteriores, enquanto a janela deslizante usa somente o lote
+anterior ao teste. Os dois classificadores são avaliados nos mesmos
+lotes de teste para examinar como seu desempenho varia ao longo
+do tempo.
+
+\section{Referencial Bibliográfico}
+\label{sec:referencial}
+
+\paragraph{Vergara et al.~\cite{vergara2012}.}
+A base de referência reúne 13.910 medições de seis gases, coletadas
+com 16 sensores de óxido metálico ao longo de 36 meses e organizadas
+em dez lotes cronológicos. Cada sensor contribui com dois atributos
+de regime estacionário, derivados da variação de resistência, e seis
+atributos transitórios, derivados de médias móveis exponenciais.
+Os autores combinaram SVMs treinadas em diferentes períodos por
+votação ponderada. O resumo relata que a combinação superou os
+classificadores de referência sob deriva. Os valores numéricos de ACC
+e as partições exatas do artigo original permanecem sem confirmação.
+
+\paragraph{Gumapac~\cite{gumapac2026}.}
+O estudo compara regressão logística, MLP e Random Forest com os
+atributos já extraídos. Na base UCI, usa os lotes 1--7 no treino e
+8--10 no teste. A padronização do MLP é ajustada no treino, com 10\%
+dos dados de treino reservados internamente para parada antecipada.
+A floresta usa a escala original. Em uma segunda base, o autor usa
+os primeiros 70\% das datas únicas para treino e os 30\% finais para
+teste. Na UCI sem falhas adicionadas, o MLP supera a floresta em BACC
+e F1 macro. Com falhas simuladas combinadas, a BACC é de 37,48\%
+para a floresta e 36,11\% para o MLP. A grade de hiperparâmetros
+dos dois classificadores não é detalhada no artigo.
+
+\paragraph{Lin e Zhan~\cite{lin2026}.}
+Os autores usam os atributos da UCI em um MLP com camadas ocultas
+de 100, 50 e 20 neurônios, ativação ReLU e saída softmax. Comparam
+o MLP de referência com destilação de conhecimento, projeção DRCA
+e a combinação de ambas. Usam o lote 1 como origem fixa ou acumulam
+os lotes de 1 a \(n-1\) para prever o lote \(n\).
+Cada lote-alvo é dividido em 50\% para validação e 50\% para teste,
+com 30 repetições. A destilação usa amostras da metade de validação
+como entradas sem rótulo para o aluno. As métricas incluem ACC,
+precisão, revocação e F1 macro. Os maiores ganhos relativos da
+destilação foram 18\% em ACC e 15\% em F1 macro. A grade publicada
+cobre a destilação e a projeção. O código público ajusta a
+padronização com todos os lotes, incluindo os de teste.
+
+\paragraph{Dong et al.~\cite{dong2021}.}
+Os autores usaram os 128 atributos já extraídos da base UCI,
+aplicaram correções a valores anômalos e descreveram uma normalização
+baseada no máximo de cada atributo no treino. Nas Tabelas 3 e 4,
+avaliaram uma SVM multiclasse com kernel RBF e parâmetro de
+penalização \(C=1\). Para cada lote de teste \(n=2,\ldots,10\),
+as três configurações de treino usam o lote 1, apenas o lote
+\(n-1\) ou todo o histórico de 1 a \(n-1\). A média aritmética
+das nove acurácias por lote foi de 39,02\% para a referência fixa,
+69,92\% para a janela deslizante e 82,42\% para a expansiva.
+Essas médias foram calculadas a partir dos valores publicados nas
+duas tabelas. No lote 10, as janelas deslizante e expansiva
+obtiveram, respectivamente, 25,05\% e 66,77\% de ACC.
+
+\paragraph{Zhang et al.~\cite{zhang2022}.}
+O TDACNN usa normalização em lote e convoluções por grupos de
+sensores sobre os 128 atributos da UCI. Combina quatro saídas de
+classificação por uma medida de discrepância entre distribuições.
+O treinamento usa apenas dados da origem. A ACC média na UCI foi
+de 72,22\% com treino fixo no lote 1 e de 81,48\% com treino no
+lote imediatamente anterior. Na transição do lote 9 para o 10, a
+ACC foi de 47,64\%. Em uma segunda base de três lotes, com sequências
+de tensão de 32 sensores, as ACCs médias foram 63,49\% e 69,05\%,
+respectivamente.
+
+A Tabela~\ref{tab:referencial} resume os resultados na base UCI.
+Na linha de Gumapac, os valores aparecem na ordem MLP e Random Forest,
+sem corrupção adicional. Os ganhos de Lin e Zhan são relativos ao
+MLP de referência. Na linha de Dong et al., os valores são médias
+aritméticas da ACC por lote, na ordem referência fixa, janela
+deslizante e janela expansiva.
+
+\begin{table}[tbp]
+  \caption{Resultados de classificação sob deriva dos sensores na base UCI}
+  \label{tab:referencial}
+  \centering
+  \small
+  \begin{tabular}{p{.18\linewidth}cp{.25\linewidth}p{.41\linewidth}}
+    \toprule
+    \textbf{Autores} & \textbf{Ano} &
+    \textbf{Principais resultados obtidos} & \textbf{Método de Avaliação} \\
+    \midrule
+    Vergara et al.~\cite{vergara2012} & 2012 &
+    ACC: --- &
+    Treino em lotes anteriores e teste em lotes posteriores.
+    Partições exatas pendentes de confirmação. \\
+
+    Gumapac~\cite{gumapac2026} & 2026 &
+    BACC: 71,63\% / 61,89\%. F1: 72,35\% / 61,75\%. &
+    Treino nos lotes 1--7 e teste nos lotes 8--10.
+    Validação interna do MLP em 10\% do treino. \\
+
+    Lin e Zhan~\cite{lin2026} & 2026 &
+    ACC: até +18\%. F1: até +15\%. &
+    Origem no lote 1 ou nos lotes 1 a \(n-1\), para cada alvo
+    \(n=2,\ldots,10\). Alvo dividido em 50\% validação e
+    50\% teste, com 30 repetições. \\
+
+    Dong et al.~\cite{dong2021} & 2021 &
+    ACC: 39,02\% / 69,92\% / 82,42\% &
+    Para cada teste no lote \(n=2,\ldots,10\), treino no
+    lote 1, apenas no lote \(n-1\), ou nos lotes
+    \(1,\ldots,n-1\), respectivamente. \\
+
+    Zhang et al.~\cite{zhang2022} & 2022 &
+    ACC: 72,22\% / 81,48\% &
+    Treino só no lote 1 e testes separados nos lotes 2--10,
+    ou treino só no lote \(i\) e teste no lote \(i+1\),
+    para \(i=1,\ldots,9\). \\
+    \bottomrule
+  \end{tabular}
+\end{table}
+
+\subsection{Comparação crítica}
+
+Dong et al.~\cite{dong2021} permitem comparar as duas janelas e a
+referência fixa nos mesmos lotes de teste, mantendo a SVM como
+classificador. Zhang et al.~\cite{zhang2022} também testam o treino
+no lote imediatamente anterior, enquanto Lin e Zhan~\cite{lin2026}
+acumulam os lotes anteriores e usam parte do lote-alvo para adaptação.
+Gumapac~\cite{gumapac2026} compara MLP e Random Forest após um corte
+temporal fixo. As diferenças na divisão dos dados, no acesso ao
+lote-alvo e na agregação das métricas limitam a comparação direta
+dos valores publicados.
+
+Neste trabalho, os dois classificadores são avaliados nos mesmos
+lotes de teste sob os três protocolos. Isso permite examinar se a
+vantagem média da janela expansiva observada com SVM também aparece
+com MLP e Random Forest.
+
+
+\bibliographystyle{ACM-Reference-Format}
+\bibliography{referencias-relatorio-drift-atualizadas}
+
+\end{document}
+```
