@@ -93,21 +93,84 @@ cat("\nTotal de amostras:", sum(vapply(datasets, nrow, integer(1))), "\n")
 dados <- do.call(rbind, datasets)
 rownames(dados) <- NULL
 
-# 2.1. Distribuicao das classes por lote, incluindo classes ausentes.
+# 2.1. Inventario da base: contagens e distribuicao das classes.
+# Codigos e ordem das caracteristicas conforme a documentacao da UCI:
+# https://archive.ics.uci.edu/dataset/224/gas+sensor+array+drift+dataset
+nomesGases <- c("Etanol", "Etileno", "Amônia", "Acetaldeído", "Acetona", "Tolueno")
+coresGases <- setNames(c("#4477AA", "#EE6677", "#228833", "#CCBB44", "#66CCEE", "#AA3377"),
+                       nomesGases)
+resumoBase <- data.frame(Amostras = nrow(dados), Classes = nlevels(dados$CLASS),
+                         Lotes = length(lotes), Sensores = 16L, AtributosNumericos = length(atributos))
+amostrasPorClasse <- data.frame(
+  Classe = levels(dados$CLASS), Gas = factor(nomesGases, levels = nomesGases),
+  Amostras = as.integer(table(dados$CLASS))
+)
+amostrasPorClasse$Percentual <- 100 * amostrasPorClasse$Amostras / nrow(dados)
+cat("\n--- Inventario da base ---\n")
+print(resumoBase, row.names = FALSE)
+print(amostrasPorClasse, row.names = FALSE, digits = 5)
+
+# Dicionario dos atributos originais e dos identificadores usados no script.
+tiposCaracteristicas <- c("DR", "DR_normalizado", "EMA_subida_0.001", "EMA_subida_0.01",
+                          "EMA_subida_0.1", "EMA_recuperacao_0.001", "EMA_recuperacao_0.01",
+                          "EMA_recuperacao_0.1")
+conteudosCaracteristicas <- c(
+  "Variacao da resistencia em relacao a linha de base",
+  "Caracteristica de resposta estacionaria normalizada fornecida pela base",
+  "Dinamica de subida: EMA com alpha = 0.001",
+  "Dinamica de subida: EMA com alpha = 0.01",
+  "Dinamica de subida: EMA com alpha = 0.1",
+  "Dinamica de recuperacao: EMA com alpha = 0.001",
+  "Dinamica de recuperacao: EMA com alpha = 0.01",
+  "Dinamica de recuperacao: EMA com alpha = 0.1"
+)
+dicionarioAtributos <- rbind(
+  data.frame(Atributo = c("BATCH", "CLASS"), Tipo = c("Inteiro", "Fator nominal"),
+             Papel = c("Identificador temporal", "Classe alvo"), Sensor = NA_integer_,
+             Caracteristica = c("Lote", "Gas"),
+             Conteudo = c("Lote de origem: 1 a 10", "Gas medido: seis classes, codigos 1 a 6")),
+  data.frame(Atributo = atributos, Tipo = "Numerico continuo", Papel = "Preditor",
+             Sensor = rep(1:16, each = 8),
+             Caracteristica = rep(tiposCaracteristicas, times = 16),
+             Conteudo = rep(conteudosCaracteristicas, times = 16))
+)
+
+graficoTotalClasses <- ggplot(amostrasPorClasse, aes(x = Gas, y = Amostras, fill = Gas)) +
+  geom_col(width = 0.65, show.legend = FALSE) +
+  geom_text(aes(label = paste0(format(Amostras, big.mark = ".", decimal.mark = ",", trim = TRUE), "\n(",
+                               formatC(Percentual, format = "f", digits = 1, decimal.mark = ","), "%)")),
+            vjust = -0.35, size = 3.5) +
+  scale_fill_manual(values = coresGases, drop = FALSE) +
+  scale_y_continuous(expand = expansion(mult = c(0, 0.17)),
+                     labels = function(x) format(x, big.mark = ".", decimal.mark = ",", trim = TRUE)) +
+  labs(title = "Número de amostras por classe", x = "Gás", y = "Número de amostras",
+       caption = "Fonte: Gas Sensor Array Drift Dataset — UCI.") +
+  theme_minimal(base_size = 11) +
+  theme(panel.grid.major.x = element_blank(), panel.grid.minor = element_blank())
+print(graficoTotalClasses)
+
+# Contagens por lote, incluindo combinacoes sem amostras.
 distribuicaoClasses <- as.data.frame(table(
   Lote = factor(dados$BATCH, levels = lotes), Classe = dados$CLASS
 ))
 names(distribuicaoClasses)[3] <- "Amostras"
+distribuicaoClasses$Gas <- factor(nomesGases[as.integer(distribuicaoClasses$Classe)],
+                                levels = nomesGases)
 distribuicaoClasses$Percentual <- with(distribuicaoClasses,
   100 * Amostras / ave(Amostras, Lote, FUN = sum)
 )
 
 graficoClasses <- ggplot(distribuicaoClasses,
-                        aes(x = Lote, y = Amostras, fill = Classe)) +
-  geom_col(position = "dodge") +
-  labs(title = "Distribuicao das classes ao longo dos lotes",
-       x = "Lote", y = "Numero de amostras") +
-  theme_minimal()
+                        aes(x = Lote, y = Amostras, fill = Gas)) +
+  geom_col(position = position_dodge(width = 0.85), width = 0.78) +
+  scale_fill_manual(values = coresGases, drop = FALSE) +
+  scale_y_continuous(expand = expansion(mult = c(0, 0.05))) +
+  labs(title = "Distribuição das classes por lote", x = "Lote", y = "Número de amostras",
+       fill = "Gás", caption = "Fonte: Gas Sensor Array Drift Dataset — UCI.") +
+  guides(fill = guide_legend(nrow = 2, byrow = TRUE)) +
+  theme_minimal(base_size = 11) +
+  theme(legend.position = "bottom", panel.grid.major.x = element_blank(),
+        panel.grid.minor = element_blank())
 print(graficoClasses)
 
 # 2.2. Verificacao de qualidade: interromper antes de ajustar transformacoes

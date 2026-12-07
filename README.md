@@ -10,8 +10,19 @@ gera graficos de distribuicao de classes e boxplots. A PCA apresenta
 um resumo textual no console, com variancia explicada e medias e desvios por lote.
 As tabelas
 `distribuicaoClasses`, `qualidadeDados` e `estatisticasAtributos` ficam no ambiente.
-Os graficos do ggplot2 tambem ficam nos objetos `graficoClasses` e `graficoBoxplot`,
+O inventario da Secao 2 do relatorio tambem esta nos objetos `resumoBase`,
+`amostrasPorClasse` e `dicionarioAtributos`. O dicionario identifica os 128
+atributos numericos, a classe alvo e o identificador de lote, incluindo sensor
+e caracteristica de origem conforme a documentacao da UCI.
+Os graficos do ggplot2 ficam nos objetos `graficoTotalClasses` (total por gas),
+`graficoClasses` (classes por lote) e `graficoBoxplot`,
 permitindo exibi-los novamente com `print()`. A tabela da PCA fica em `resumoPCA`.
+
+As figuras da base foram exportadas uma vez, em PNG de 300 dpi, para
+`Figuras/base_dados/`, junto das tabelas de contagem e do dicionario em CSV.
+O script principal continua sem exportacao automatica. Para essa secao do
+relatorio, use os dois graficos de barras; os boxplots e a PCA pertencem a
+analise posterior dos atributos.
 
 A primeira preparacao usa o Lote 1 para treino e o Lote 2 para teste. Apenas
 `X1` a `X128` entram como preditores; `BATCH` e `CLASS` ficam separados.
