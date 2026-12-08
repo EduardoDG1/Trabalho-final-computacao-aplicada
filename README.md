@@ -1,5 +1,14 @@
 # Trabalho-final-computacao-aplicada
 
+O arquivo principal do relatorio e `relatorio.tex`, na raiz do projeto.
+As figuras da base sao encontradas por caminhos relativos definidos com
+`\graphicspath{{Figuras/base_dados/}}`. Para usar no Overleaf, envie
+`relatorio.tex` e a pasta `Figuras/` preservando os nomes e subpastas, e selecione
+`relatorio.tex` como documento principal. Compile a partir da raiz do projeto.
+As duas figuras ja estao inseridas na secao Base de dados, junto do texto do
+relatorio. A bibliografia permanece incorporada no
+proprio arquivo LaTeX.
+
 
 ```r
 source("script.R")

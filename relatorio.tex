@@ -1,5 +1,12 @@
 \documentclass[manuscript,screen,review]{acmart}
 
+\usepackage{placeins}
+\usepackage{float}
+\usepackage{graphicx}
+
+% Imagens do projeto, com caminho relativo ao arquivo principal.
+\graphicspath{{Figuras/base_dados/}}
+
 \setcopyright{none}
 \settopmatter{printacmref=false}
 
@@ -132,6 +139,161 @@ anterior ao teste. Os dois classificadores são avaliados nos mesmos
 lotes de teste para examinar como seu desempenho varia ao longo
 do tempo.
 
+\section{Base de dados}
+Neste trabalho, foi utilizado o Gas Sensor Array Drift Dataset, disponibilizado no UCI Machine Learning Repository~\cite{vergara2012}. Os dados foram coletados no laboratório ChemoSignals, vinculado ao BioCircuits Institute da Universidade da Califórnia em San Diego (UCSD), por meio de experimentos controlados com uma matriz de 16 sensores químicos de óxido metálico expostos a seis gases em diferentes concentrações. A base foi disponibilizada para apoiar pesquisas sobre classificação de gases e compensação da deriva temporal dos sensores.
+
+O dataset conta com 13910 amostras ao longo de 10 lotes e 6 classes de gases
+
+\begin{figure}[H]
+    \centering
+    \includegraphics[width=0.75\linewidth]{amostras_por_classe.png}
+    \caption{Distribuição de gases no dataset}
+    \label{fig:classes-total}
+\end{figure}
+
+A Figura~\ref{fig:classes-total} apresenta a quantidade total de
+amostras de cada gás. A acetona possui o maior número de registros,
+com 3.009 amostras (21,6\% do total), enquanto a amônia apresenta
+a menor quantidade, com 1.641 amostras (11,8\%). Portanto, as seis
+classes não possuem a mesma representatividade na base.
+
+Para complementar essa caracterização, a
+Figura~\ref{fig:classes-lote} apresenta as contagens de cada classe
+separadamente nos dez lotes. Tanto o número de amostras quanto a
+composição das classes variam entre os lotes.
+
+\begin{figure}[H]
+    \centering
+    \includegraphics[width=0.75\linewidth]{classes_por_lote.png}
+    \caption{Distribuição de classes por lote}
+    \label{fig:classes-lote}
+\end{figure}
+
+\FloatBarrier
+
+\section{Avaliação de desempenho}
+
+O desempenho dos classificadores é avaliado por meio da acurácia
+(ACC), do F1-Score Macro ($\mathrm{F1}_{\mathrm{macro}}$) e da
+sensibilidade macro ($\mathrm{SENS}_{\mathrm{macro}}$). A acurácia
+representa a proporção de amostras corretamente classificadas,
+fornecendo uma visão geral do desempenho. Entretanto, como a
+quantidade de amostras de cada gás varia entre os lotes, essa
+medida pode refletir principalmente o reconhecimento das classes
+mais frequentes. Por isso, sua interpretação é complementada
+por métricas que atribuem o mesmo peso a cada classe avaliada.
+
+O F1-Score Macro resume o equilíbrio entre precisão e sensibilidade
+de cada gás, enquanto a sensibilidade macro quantifica a capacidade
+média de reconhecer corretamente as amostras de cada classe.
+Essa escolha encontra apoio em Lin e Zhan~\cite{lin2026}, que
+avaliam a classificação sob deriva utilizando acurácia, precisão,
+recall e F1, e em Gumapac~\cite{gumapac2026}, que emprega F1 Macro
+e acurácia balanceada para considerar o desbalanceamento das
+classes. A acurácia balanceada utilizada nesse estudo corresponde
+à média dos recalls por classe, seguindo o mesmo princípio da
+sensibilidade macro adotada neste trabalho.
+
+Em cada lote de teste, as médias macro são calculadas sobre as
+classes que possuem amostras reais naquele lote.
+
+Para definir as métricas, considere um lote de teste com $N$
+amostras e o conjunto $\mathcal{C}$ das classes presentes nesse
+lote, sendo $K = |\mathcal{C}|$. Para cada classe $c$, definem-se:
+$\mathrm{VP}_c$, os verdadeiros positivos, correspondentes às
+amostras corretamente classificadas como $c$;
+$\mathrm{FP}_c$, os falsos positivos, correspondentes às amostras
+de outras classes classificadas como $c$; e
+$\mathrm{FN}_c$, os falsos negativos, correspondentes às amostras
+da classe $c$ classificadas como outra classe.
+
+\subsection{Acurácia}
+
+A acurácia (ACC) representa a proporção de classificações corretas
+em relação ao total de amostras do lote:
+
+\begin{equation}
+    \mathrm{ACC}
+    =
+    \frac{\sum_{c \in \mathcal{C}} \mathrm{VP}_c}{N}.
+    \label{eq:acuracia}
+\end{equation}
+
+Valores próximos de 1 indicam maior proporção de acertos.
+Entretanto, essa medida atribui o mesmo peso a cada amostra,
+fazendo com que classes mais frequentes tenham maior influência
+no resultado.
+
+\subsection{F1-Score Macro}
+
+O F1-Score de uma classe combina sua precisão e sua sensibilidade
+por meio da média harmônica. Sua expressão equivalente em termos
+das contagens da matriz de confusão é:
+
+\begin{equation}
+    \mathrm{F1}_c
+    =
+    \frac{2\mathrm{VP}_c}
+    {2\mathrm{VP}_c + \mathrm{FP}_c + \mathrm{FN}_c}.
+    \label{eq:f1-classe}
+\end{equation}
+
+O F1-Score Macro ($\mathrm{F1}_{\mathrm{macro}}$) corresponde à
+média aritmética dos valores de F1 das classes avaliadas:
+
+\begin{equation}
+    \mathrm{F1}_{\mathrm{macro}}
+    =
+    \frac{1}{K}
+    \sum_{c \in \mathcal{C}} \mathrm{F1}_c.
+    \label{eq:f1-macro}
+\end{equation}
+
+Cada classe recebe o mesmo peso, independentemente de sua
+quantidade de amostras. Valores elevados indicam que, em média,
+o modelo combina boa precisão e boa sensibilidade entre as
+classes, considerando tanto falsos positivos quanto falsos
+negativos.
+
+\subsection{Sensibilidade Macro}
+
+A sensibilidade de uma classe, também denominada revocação ou
+\textit{recall}, representa a proporção de suas amostras
+corretamente reconhecidas:
+
+\begin{equation}
+    \mathrm{SENS}_c
+    =
+    \frac{\mathrm{VP}_c}
+    {\mathrm{VP}_c + \mathrm{FN}_c}.
+    \label{eq:sensibilidade-classe}
+\end{equation}
+
+A sensibilidade macro ($\mathrm{SENS}_{\mathrm{macro}}$) é definida
+pela média aritmética das sensibilidades das classes avaliadas:
+
+\begin{equation}
+    \mathrm{SENS}_{\mathrm{macro}}
+    =
+    \frac{1}{K}
+    \sum_{c \in \mathcal{C}}
+    \frac{\mathrm{VP}_c}
+    {\mathrm{VP}_c + \mathrm{FN}_c}.
+    \label{eq:sensibilidade-macro}
+\end{equation}
+
+Valores próximos de 1 indicam maior capacidade média de reconhecer
+as classes presentes no lote. Diferentemente do F1-Score Macro,
+essa medida não penaliza diretamente os falsos positivos de cada
+classe, devendo ser interpretada em conjunto com as demais
+métricas.
+
+Todas as medidas variam entre 0 e 1 e podem ser apresentadas em
+porcentagem, multiplicando-se seus valores por 100. Neste trabalho,
+classes sem amostras reais no lote de teste não participam das
+médias macro. Uma classe presente no teste, mas sem nenhum
+verdadeiro positivo, recebe F1 e sensibilidade iguais a zero.
+
 \section{Referencial Bibliográfico}
 \label{sec:referencial}
 
@@ -143,8 +305,7 @@ de regime estacionário, derivados da variação de resistência, e seis
 atributos transitórios, derivados de médias móveis exponenciais.
 Os autores combinaram SVMs treinadas em diferentes períodos por
 votação ponderada. O resumo relata que a combinação superou os
-classificadores de referência sob deriva. Os valores numéricos de ACC
-e as partições exatas do artigo original permanecem sem confirmação.
+classificadores de referência sob deriva.
 
 \paragraph{Gumapac~\cite{gumapac2026}.}
 O estudo compara regressão logística, MLP e Random Forest com os
@@ -168,9 +329,7 @@ Cada lote-alvo é dividido em 50\% para validação e 50\% para teste,
 com 30 repetições. A destilação usa amostras da metade de validação
 como entradas sem rótulo para o aluno. As métricas incluem ACC,
 precisão, revocação e F1 macro. Os maiores ganhos relativos da
-destilação foram 18\% em ACC e 15\% em F1 macro. A grade publicada
-cobre a destilação e a projeção. O código público ajusta a
-padronização com todos os lotes, incluindo os de teste.
+destilação foram 18\% em ACC e 15\% em F1 macro.
 
 \paragraph{Dong et al.~\cite{dong2021}.}
 Os autores usaram os 128 atributos já extraídos da base UCI,
@@ -204,7 +363,7 @@ MLP de referência. Na linha de Dong et al., os valores são médias
 aritméticas da ACC por lote, na ordem referência fixa, janela
 deslizante e janela expansiva.
 
-\begin{table}[tbp]
+\begin{table}[H]
   \caption{Resultados de classificação sob deriva dos sensores na base UCI}
   \label{tab:referencial}
   \centering
@@ -267,4 +426,3 @@ com MLP e Random Forest.
 \bibliography{referencias-relatorio-drift-atualizadas}
 
 \end{document}
-```
