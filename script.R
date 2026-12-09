@@ -7,13 +7,15 @@ rm(list=ls())
 
 set.seed(123)
 
-# Busca de hiperparametros com validacao cruzada de 10 folds.
-
-# TRUE executa as duas versoes e imprime o comparativo ao final.
+# Com ambas as comparacoes ativas, executar as quatro combinacoes.
 compararCorrelacao <- TRUE
-# Usada na execucao unica e para escolher os objetos disponiveis no ambiente.
+compararPCA <- TRUE
+# Escolher a configuracao quando uma comparacao estiver desativada
+# e a versao cujos objetos individuais ficam disponiveis no ambiente.
 removerCorrelacao <- FALSE
+usarPCA <- FALSE
 cutoffCorrelacao <- 0.95
+varianciaPCAAlvo <- 0.95
 
 # 1. Localizar os arquivos e ordenar os lotes cronologicamente.
 arquivos <- list.files(
@@ -217,9 +219,23 @@ print(graficoBoxplot)
 
 # A funcao sera reutilizada em cada rodada das janelas expandida e deslizante.
 # Ex.: prepararDados(1:4, 5) ou prepararDados(4, 5).
-# Nao utiliza createDataPartition nem validacao cruzada aleatoria.
+# A divisao externa preserva a ordem dos lotes de treino e teste.
+aplicarPreparacao <- function(preparacao, dados) {
+  dados <- predict(
+    preparacao$normalizacaoParametros,
+    dados[, preparacao$atributosVariaveis, drop = FALSE]
+  )
+  dados <- dados[, preparacao$atributosSelecionados, drop = FALSE]
+  if (!is.null(preparacao$pcaTreinamento)) {
+    dados <- as.data.frame(predict(preparacao$pcaTreinamento, newdata = dados))
+    dados <- dados[, preparacao$componentesPCA, drop = FALSE]
+  }
+  dados
+}
+
 prepararDados <- function(lotesTreinamento, loteTeste, cutoff = 0.95,
-                         removerOutliers = FALSE, removerCorrelacao = TRUE) {
+                         removerOutliers = FALSE, removerCorrelacao = TRUE,
+                         usarPCA = FALSE, varianciaAlvo = 0.95) {
   if (!is.logical(removerCorrelacao) || length(removerCorrelacao) != 1L ||
       is.na(removerCorrelacao)) {
     stop("removerCorrelacao deve ser TRUE ou FALSE.")
@@ -228,29 +244,35 @@ prepararDados <- function(lotesTreinamento, loteTeste, cutoff = 0.95,
       is.na(removerOutliers)) {
     stop("removerOutliers deve ser TRUE ou FALSE.")
   }
+  if (!is.logical(usarPCA) || length(usarPCA) != 1L || is.na(usarPCA)) {
+    stop("usarPCA deve ser TRUE ou FALSE.")
+  }
+  if (!is.numeric(varianciaAlvo) || length(varianciaAlvo) != 1L ||
+      !is.finite(varianciaAlvo) || varianciaAlvo <= 0 || varianciaAlvo > 1) {
+    stop("varianciaAlvo deve estar no intervalo (0, 1].")
+  }
   if (length(lotesTreinamento) == 0L || length(loteTeste) != 1L ||
       any(!lotesTreinamento %in% lotes) || !loteTeste %in% lotes ||
       any(lotesTreinamento >= loteTeste) || anyDuplicated(lotesTreinamento)) {
     stop("Use lotes de treinamento distintos e anteriores ao lote de teste.")
   }
-  
+
 
   # 3.1. Divisao cronologica e separacao dos rotulos.
   treino <- do.call(rbind, datasets[paste0("batch", lotesTreinamento)])
   teste <- datasets[[paste0("batch", loteTeste)]]
   dadosTreinamento <- treino[, atributos, drop = FALSE]
   rotulosTreinamento <- treino$CLASS
-  dadosTeste <- teste[, atributos, drop = FALSE]
   rotulosTeste <- teste$CLASS
-  
+
   # Converter os rótulos para nomes válidos no R
   niveis <- make.names(levels(datasets[[1]]$CLASS))
-  
+
   rotulosTreinamento <- factor(
     make.names(as.character(rotulosTreinamento)),
     levels = niveis
   )
-  
+
   rotulosTeste <- factor(
     make.names(as.character(rotulosTeste)),
     levels = niveis
@@ -307,13 +329,11 @@ prepararDados <- function(lotesTreinamento, loteTeste, cutoff = 0.95,
     stop("Treinamento com menos de dois atributos variaveis.")
   }
   dadosTreinamento <- dadosTreinamento[, atributosVariaveis, drop = FALSE]
-  dadosTeste <- dadosTeste[, atributosVariaveis, drop = FALSE]
 
   # 3.4. Normalizacao Z-Score: ajustar no treino e aplicar em ambos.
   normalizacaoParametros <- preProcess(dadosTreinamento,
                                        method = c("center", "scale"))
   dadosTreinamento <- predict(normalizacaoParametros, dadosTreinamento)
-  dadosTeste <- predict(normalizacaoParametros, dadosTeste)
 
   # 3.5. Selecao por correlacao estimada exclusivamente no treino.
   dadosCorrelacao <- NULL
@@ -324,30 +344,49 @@ prepararDados <- function(lotesTreinamento, loteTeste, cutoff = 0.95,
     atributosCorrelacionados <- colnames(dadosCorrelacao)[indicesCorrelacaoForte]
   }
   atributosSelecionados <- setdiff(atributosVariaveis, atributosCorrelacionados)
-  # Selecionar pelos nomes tambem funciona quando nenhum atributo e removido.
   dadosTreinamento <- dadosTreinamento[, atributosSelecionados, drop = FALSE]
-  dadosTeste <- dadosTeste[, atributosSelecionados, drop = FALSE]
+
+  # A PCA do modelo recebe apenas o treino, ja padronizado e, se aplicavel, filtrado.
+  pcaTreinamento <- NULL
+  componentesPCA <- character(0)
+  varianciaPCARetida <- NA_real_
+  if (usarPCA) {
+    pcaTreinamento <- prcomp(dadosTreinamento, center = FALSE, scale. = FALSE)
+    variancias <- pcaTreinamento$sdev^2
+    acumulada <- cumsum(variancias) / sum(variancias)
+    acumulada[length(acumulada)] <- 1
+    numeroComponentes <- which(acumulada >= varianciaAlvo)[1L]
+    componentesPCA <- colnames(pcaTreinamento$rotation)[seq_len(numeroComponentes)]
+    varianciaPCARetida <- acumulada[numeroComponentes]
+    dadosTreinamento <- as.data.frame(pcaTreinamento$x[, componentesPCA, drop = FALSE])
+  }
 
   # Nao aplicar reamostragem de classes nesta etapa.
   # As contagens documentam o desbalanceamento para a escolha dos modelos.
   # Alguns lotes nao possuem a classe 6. Reamostragem nao recupera uma classe
   # ausente no treino
-  list(dadosTreinamento = dadosTreinamento, rotulosTreinamento = rotulosTreinamento,
-       dadosTeste = dadosTeste, rotulosTeste = rotulosTeste,
+  preparados <- list(dadosTreinamento = dadosTreinamento,
+       rotulosTreinamento = rotulosTreinamento, rotulosTeste = rotulosTeste,
        normalizacaoParametros = normalizacaoParametros,
+       atributosVariaveis = atributosVariaveis,
        atributosConstantes = atributosConstantes,
        atributosCorrelacionados = atributosCorrelacionados,
        atributosSelecionados = atributosSelecionados,
+       pcaTreinamento = pcaTreinamento, componentesPCA = componentesPCA,
+       varianciaPCARetida = varianciaPCARetida,
        dadosCorrelacao = dadosCorrelacao, limitesOutliers = limitesOutliers,
        resumoOutliers = resumoOutliers, outlierLinhas = outlierLinhas,
        removerOutliers = removerOutliers, removerCorrelacao = removerCorrelacao,
        lotesTreinamento = lotesTreinamento, loteTeste = loteTeste)
+  preparados$dadosTeste <- aplicarPreparacao(preparados, teste)
+  preparados
 }
 
 # Primeira rodada: Lote 1 para treino e Lote 2 para teste.
 preparacao <- prepararDados(lotesTreinamento = 1, loteTeste = 2,
                            removerOutliers = FALSE, cutoff = cutoffCorrelacao,
-                           removerCorrelacao = removerCorrelacao)
+                           removerCorrelacao = removerCorrelacao,
+                           usarPCA = usarPCA, varianciaAlvo = varianciaPCAAlvo)
 dadosTreinamento <- preparacao$dadosTreinamento
 rotulosTreinamento <- preparacao$rotulosTreinamento
 dadosTeste <- preparacao$dadosTeste
@@ -366,7 +405,10 @@ print(preparacao$atributosConstantes)
 cat("Remocao por correlacao:", if (removerCorrelacao) "ativada" else "desativada", "\n")
 cat("Atributos removidos por correlacao:\n")
 print(preparacao$atributosCorrelacionados)
-cat("Atributos restantes:", ncol(dadosTreinamento), "\n")
+cat("Preditores finais:", ncol(dadosTreinamento), "\n")
+if (usarPCA) {
+  cat("Variancia retida pela PCA:", 100 * preparacao$varianciaPCARetida, "%\n")
+}
 cat("Resumo normalizado do treino (primeiros atributos):\n")
 print(summary(dadosTreinamento[, seq_len(min(4, ncol(dadosTreinamento))), drop = FALSE]))
 cat("Resumo normalizado do teste (primeiros atributos):\n")
@@ -403,22 +445,26 @@ print(resumoPCA, digits = 4, row.names = FALSE)
 
 
 ################################################################################
-# 4. TREINAMENTO                                                                # 
+# 4. TREINAMENTO                                                                #
 ################################################################################
-executarExperimento <- function(removerCorrelacao) {
-  rotuloCorrelacao <- if (removerCorrelacao) "Com remocao por correlacao" else "Sem remocao por correlacao"
-  cat("\n===", rotuloCorrelacao, "===\n")
+executarExperimento <- function(removerCorrelacao, usarPCA = FALSE) {
+  rotuloCorrelacao <- if (removerCorrelacao) "Com filtro por correlacao" else "Sem filtro por correlacao"
+  rotuloPCA <- if (usarPCA) "com PCA" else "sem PCA"
+  rotuloPreparacao <- paste(rotuloCorrelacao, rotuloPCA, sep = ", ")
+  cat("\n===", rotuloPreparacao, "===\n")
+
+  prepararRodada <- function(lotesTreinamento, loteTeste) {
+    prepararDados(lotesTreinamento, loteTeste, cutoff = cutoffCorrelacao,
+                  removerCorrelacao = removerCorrelacao, usarPCA = usarPCA,
+                  varianciaAlvo = varianciaPCAAlvo)
+  }
 
   iteracoesExpandida <- 1:9
   iteracoesDeslizante <- 1:9
   iteracoesMLP <- 500
   arvoresRF <- 500
 
-  modelLookup("mlp")
-  modelLookup("rf")
-
-  # Validacao cruzada estratificada com 10 folds e metricas multiclasse.
-  # O caret executa as reamostragens em paralelo quando ha backend registrado.
+  # Reamostragem interna do caret. O lote de teste fica fora da busca.
   paramsTreinamento <- trainControl(
     method = "cv",
     number = 10,
@@ -460,9 +506,11 @@ executarExperimento <- function(removerCorrelacao) {
     predicao <- factor(as.character(predict(modelo, dadosTeste)), levels = levels(rotulosTeste))
     stopifnot(!anyNA(predicao), length(predicao) == length(rotulosTeste))
     matriz <- confusionMatrix(predicao, rotulosTeste)
+    metricas <- extrairMetricas(matriz, nomeModelo, loteTeste, lotesTreinamento, estrategia)
+    metricas$Preditores <- ncol(dadosTeste)
     list(
       iteracao = loteTeste - 1L, predicao = predicao, matConf = matriz, modelo = modelo,
-      metricas = extrairMetricas(matriz, nomeModelo, loteTeste, lotesTreinamento, estrategia)
+      metricas = metricas
     )
   }
 
@@ -470,8 +518,7 @@ executarExperimento <- function(removerCorrelacao) {
   # Ajustar o pre-processamento e os dois modelos uma unica vez no Lote 1.
   # Nos lotes futuros, apenas aplicar as transformacoes e realizar predicoes.
   print("Experimento de referencia: treino fixo no Lote 1")
-  preparacaoReferencia <- prepararDados(1, 2, cutoff = cutoffCorrelacao,
-                                        removerCorrelacao = removerCorrelacao)
+  preparacaoReferencia <- prepararRodada(1, 2)
 
   mlp.referencia <- treinarModelo(preparacaoReferencia, "mlp", "Referencia", 1L)
   rf.referencia <- treinarModelo(preparacaoReferencia, "rf", "Referencia", 1L)
@@ -480,9 +527,6 @@ executarExperimento <- function(removerCorrelacao) {
   resultadosRfReferencia <- vector("list", 9)
   metricasReferencia <- list()
   niveisReferencia <- levels(preparacaoReferencia$rotulosTeste)
-  atributosNormalizacaoReferencia <- setdiff(
-    atributos, preparacaoReferencia$atributosConstantes
-  )
 
   # Medias macro calculadas sobre as classes presentes no lote de teste.
   # Uma classe presente, mas nunca predita, recebe F1 e sensibilidade iguais a zero.
@@ -510,13 +554,7 @@ executarExperimento <- function(removerCorrelacao) {
   for (loteTeste in 2:10) {
     cat("Referencia: avaliando Lote", loteTeste, "sem retreinamento\n")
     loteReferencia <- datasets[[paste0("batch", loteTeste)]]
-    dadosTesteReferencia <- predict(
-      preparacaoReferencia$normalizacaoParametros,
-      loteReferencia[, atributosNormalizacaoReferencia, drop = FALSE]
-    )
-    dadosTesteReferencia <- dadosTesteReferencia[
-      , preparacaoReferencia$atributosSelecionados, drop = FALSE
-    ]
+    dadosTesteReferencia <- aplicarPreparacao(preparacaoReferencia, loteReferencia)
     rotulosTesteReferencia <- factor(
       make.names(as.character(loteReferencia$CLASS)), levels = niveisReferencia
     )
@@ -554,7 +592,7 @@ executarExperimento <- function(removerCorrelacao) {
     scale_x_continuous(breaks = 2:10) +
     scale_y_continuous(limits = c(0, 1), labels = function(x) paste0(100 * x, "%")) +
     labs(title = "Referencia: modelos fixos treinados no Lote 1",
-         subtitle = paste(rotuloCorrelacao, "| Treino fixo, sem folds"),
+         subtitle = paste(rotuloPreparacao, "| Treino fixo no lote 1"),
          x = "Lote de teste", y = "Desempenho", color = "Modelo") +
     theme_minimal()
   print(graficoReferencia)
@@ -567,8 +605,7 @@ executarExperimento <- function(removerCorrelacao) {
   print("Treinamento por janela expandida")
   for (i in iteracoesExpandida){
     print(sprintf("Iteracao %d",i))
-    dadosJanExp = prepararDados(1:i, i+1, cutoff = cutoffCorrelacao,
-                                removerCorrelacao = removerCorrelacao)
+    dadosJanExp <- prepararRodada(1:i, i + 1L)
     mlp.modelo <- treinarModelo(dadosJanExp, "mlp", "Expandida", 1:i)
     rf.modelo <- treinarModelo(dadosJanExp, "rf", "Expandida", 1:i)
     resultadosMlpJanExp[[i]] <- avaliarModelo(
@@ -594,8 +631,7 @@ executarExperimento <- function(removerCorrelacao) {
   print("Treinamento por janela deslizante")
   for (i in iteracoesDeslizante){
     print(sprintf("Iteracao %d",i))
-    dadosJanDesl = prepararDados(i, i+1, cutoff = cutoffCorrelacao,
-                                 removerCorrelacao = removerCorrelacao)
+    dadosJanDesl <- prepararRodada(i, i + 1L)
     mlp.modelo <- treinarModelo(dadosJanDesl, "mlp", "Deslizante", i)
     rf.modelo <- treinarModelo(dadosJanDesl, "rf", "Deslizante", i)
     resultadosMlpJanDesl[[i]] <- avaliarModelo(
@@ -652,7 +688,7 @@ executarExperimento <- function(removerCorrelacao) {
     scale_x_continuous(breaks = 2:10) +
     scale_y_continuous(limits = c(0, 1), labels = function(x) paste0(100 * x, "%")) +
     labs(title = "Comparacao temporal das estrategias de treinamento",
-         subtitle = paste(rotuloCorrelacao, "| Treino sem folds, com hiperparametros fixos"),
+         subtitle = paste(rotuloPreparacao, "| Busca interna com 10 folds"),
          x = "Lote de teste", y = "Desempenho", color = "Estrategia", linetype = "Estrategia") +
     theme_minimal() +
     theme(legend.position = "bottom")
@@ -681,7 +717,7 @@ executarExperimento <- function(removerCorrelacao) {
 }
 
 ################################################################################
-# 6. COMPARACAO COM E SEM REMOCAO POR CORRELACAO                                 #
+# 6. COMPARACAO DOS PRE-PROCESSAMENTOS                                          #
 ################################################################################
 resumirCorrelacao <- function(metricas) {
   grupos <- unique(metricas[, c("Estrategia", "Modelo")])
@@ -709,22 +745,60 @@ compararMetricasCorrelacao <- function(comRemocao, semRemocao) {
         suffixes = c("ComRemocao", "SemRemocao"))
 }
 
-stopifnot(is.logical(compararCorrelacao), length(compararCorrelacao) == 1L,
-          !is.na(compararCorrelacao), is.logical(removerCorrelacao),
-          length(removerCorrelacao) == 1L, !is.na(removerCorrelacao))
-resultadosPorCorrelacao <- list()
+opcoes <- list(compararCorrelacao, compararPCA, removerCorrelacao, usarPCA)
+stopifnot(all(vapply(opcoes, function(opcao) {
+  is.logical(opcao) && length(opcao) == 1L && !is.na(opcao)
+}, logical(1))))
 
-# Registrar o backend paralelo para os ajustes do caret.
-# Reserva um nucleo para o sistema quando houver mais de um disponivel.
+nomePreparacao <- function(correlacao, pca) {
+  paste(ifelse(correlacao, "ComFiltro", "SemFiltro"),
+        ifelse(pca, "ComPCA", "SemPCA"), sep = "_")
+}
+
+configuracoes <- expand.grid(
+  Correlacao = if (compararCorrelacao) c(FALSE, TRUE) else removerCorrelacao,
+  PCA = if (compararPCA) c(FALSE, TRUE) else usarPCA
+)
+configuracoes$PreProcessamento <- nomePreparacao(configuracoes$Correlacao, configuracoes$PCA)
+
+# O caret distribui os ajustes internos entre os workers. As condicoes externas
+# rodam em sequencia e compartilham o mesmo cluster.
 numeroCores <- parallel::detectCores(logical = FALSE)
 if (is.na(numeroCores) || numeroCores < 1L) numeroCores <- 1L
-numeroWorkers <- max(1L, numeroCores - 1L)
+numeroWorkers <- max(1L, min(10L, numeroCores - 1L))
 clusters <- parallel::makePSOCKcluster(numeroWorkers)
-doParallel::registerDoParallel(clusters)
+resultadosPorPreProcessamento <- tryCatch({
+  doParallel::registerDoParallel(clusters)
+  setNames(lapply(seq_len(nrow(configuracoes)), function(i) {
+    executarExperimento(configuracoes$Correlacao[i], configuracoes$PCA[i])
+  }), configuracoes$PreProcessamento)
+}, finally = {
+  foreach::registerDoSEQ()
+  parallel::stopCluster(clusters)
+})
+
+metricasPreProcessamentos <- do.call(rbind, lapply(seq_len(nrow(configuracoes)), function(i) {
+  metricas <- resultadosPorPreProcessamento[[i]]$metricasFinais
+  cbind(configuracoes[rep(i, nrow(metricas)), , drop = FALSE], metricas)
+}))
+rownames(metricasPreProcessamentos) <- NULL
+
+comparativoPreProcessamentos <- do.call(rbind, lapply(seq_len(nrow(configuracoes)), function(i) {
+  resumo <- resumirCorrelacao(resultadosPorPreProcessamento[[i]]$metricasFinais)
+  cbind(configuracoes[rep(i, nrow(resumo)), , drop = FALSE], resumo)
+}))
+rownames(comparativoPreProcessamentos) <- NULL
+cat("\n=== COMPARATIVO ENTRE PRE-PROCESSAMENTOS (ESCALA 0 A 1) ===\n")
+print(comparativoPreProcessamentos, row.names = FALSE)
+
+# Preservar o comparativo por correlacao para a opcao de PCA selecionada.
+comparacoesCorrelacao <- if (compararCorrelacao) c(TRUE, FALSE) else removerCorrelacao
+resultadosPorCorrelacao <- setNames(
+  resultadosPorPreProcessamento[nomePreparacao(comparacoesCorrelacao, usarPCA)],
+  ifelse(comparacoesCorrelacao, "ComRemocao", "SemRemocao")
+)
 
 if (compararCorrelacao) {
-  resultadosPorCorrelacao$ComRemocao <- executarExperimento(TRUE)
-  resultadosPorCorrelacao$SemRemocao <- executarExperimento(FALSE)
   comparativoCorrelacao <- compararMetricasCorrelacao(
     resultadosPorCorrelacao$ComRemocao$metricasFinais,
     resultadosPorCorrelacao$SemRemocao$metricasFinais
@@ -747,15 +821,8 @@ if (compararCorrelacao) {
   print(comparativoPioresLotes, row.names = FALSE)
   cat("Ganho positivo em p.p. indica melhora ao desativar a remocao.\n")
   cat("Em caso de empate no pior valor, e mostrado o primeiro lote correspondente.\n")
-} else {
-  chave <- if (removerCorrelacao) "ComRemocao" else "SemRemocao"
-  resultadosPorCorrelacao[[chave]] <- executarExperimento(removerCorrelacao)
 }
 
-# Encerrar os workers e restaurar a execucao sequencial.
-parallel::stopCluster(clusters)
-foreach::registerDoSEQ()
-
 # Manter os nomes anteriores acessiveis no ambiente para a versao selecionada.
-chaveSelecionada <- if (removerCorrelacao) "ComRemocao" else "SemRemocao"
-invisible(list2env(resultadosPorCorrelacao[[chaveSelecionada]], envir = environment()))
+chaveSelecionada <- nomePreparacao(removerCorrelacao, usarPCA)
+invisible(list2env(resultadosPorPreProcessamento[[chaveSelecionada]], envir = environment()))
