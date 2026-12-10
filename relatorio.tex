@@ -10,7 +10,7 @@
 \setcopyright{none}
 \settopmatter{printacmref=false}
 
-\begin{filecontents*}{referencias-relatorio-drift-atualizadas.bib}
+\begin{filecontents*}{referencias-relatorio-drift-dennler.bib}
 @article{vergara2012,
   author = {Vergara, Alexander and Vembu, Shankar and Ayhan, Tuba and
             Ryan, Margaret A. and Homer, Margie L. and Huerta, Ram{\'o}n},
@@ -35,16 +35,16 @@
   doi = {10.3390/engproc2026163041}
 }
 
-@article{lin2026,
-  author = {Lin, Juntao and Zhan, Xianghao},
-  title = {Sensor-Drift Compensation in Electronic-Nose-Based Gas Recognition
-           Using Knowledge Distillation},
-  journal = {Informatics},
-  year = {2026},
-  volume = {13},
-  number = {1},
-  articleno = {15},
-  doi = {10.3390/informatics13010015}
+@article{dennler2022,
+  author = {Dennler, Nik and Rastogi, Shavika and Fonollosa, Jordi and
+            van Schaik, Andr{\'e} and Schmuker, Michael},
+  title = {Drift in a Popular Metal Oxide Sensor Dataset Reveals
+           Limitations for Gas Classification Benchmarks},
+  journal = {Sensors and Actuators B: Chemical},
+  year = {2022},
+  volume = {361},
+  articleno = {131668},
+  doi = {10.1016/j.snb.2022.131668}
 }
 
 @article{dong2021,
@@ -74,7 +74,7 @@
 
 \begin{document}
 
-\title{Classificação de gases sob deriva de sensores:
+\title{Classificação de gases sob sensor drift:
        comparação entre MLP e Random Forest}
 
 \author{Eduardo Fazenda Tavares}
@@ -87,7 +87,7 @@
 }
 
 \begin{abstract}
-Este trabalho investiga a classificação de gases sob deriva de sensores
+Este trabalho investiga a classificação de gases sob sensor drift
 por meio da comparação entre um perceptron multicamadas (MLP) e um
 Random Forest. O protocolo experimental utiliza os dez lotes
 cronológicos da base Gas Sensor Array Drift. Como referência, os
@@ -125,7 +125,7 @@ para esse fenômeno. Variações de temperatura e umidade também podem
 alterar a resposta medida durante a operação. Essas mudanças podem
 deslocar a distribuição dos atributos e reduzir a capacidade de um
 classificador treinado com medições antigas de reconhecer amostras
-coletadas posteriormente~\cite{vergara2012,lin2026}.
+coletadas posteriormente~\cite{vergara2012,dennler2022}.
 
 Este trabalho avalia em que medida o retreinamento com dados recentes
 ajuda a preservar o desempenho do MLP e do Random Forest na
@@ -146,7 +146,7 @@ O dataset conta com 13910 amostras ao longo de 10 lotes e 6 classes de gases
 
 \begin{figure}[H]
     \centering
-    \includegraphics[width=0.75\linewidth]{amostras_por_classe.png}
+    \includegraphics[width=0.5\linewidth]{amostras_por_classe.png}
     \caption{Distribuição de gases no dataset}
     \label{fig:classes-total}
 \end{figure}
@@ -164,7 +164,7 @@ composição das classes variam entre os lotes.
 
 \begin{figure}[H]
     \centering
-    \includegraphics[width=0.75\linewidth]{classes_por_lote.png}
+    \includegraphics[width=0.5\linewidth]{classes_por_lote.png}
     \caption{Distribuição de classes por lote}
     \label{fig:classes-lote}
 \end{figure}
@@ -186,11 +186,9 @@ por métricas que atribuem o mesmo peso a cada classe avaliada.
 O F1-Score Macro resume o equilíbrio entre precisão e sensibilidade
 de cada gás, enquanto a sensibilidade macro quantifica a capacidade
 média de reconhecer corretamente as amostras de cada classe.
-Essa escolha encontra apoio em Lin e Zhan~\cite{lin2026}, que
-avaliam a classificação sob deriva utilizando acurácia, precisão,
-recall e F1, e em Gumapac~\cite{gumapac2026}, que emprega F1 Macro
-e acurácia balanceada para considerar o desbalanceamento das
-classes. A acurácia balanceada utilizada nesse estudo corresponde
+Essa escolha encontra apoio em Gumapac~\cite{gumapac2026}, que
+emprega F1 Macro e acurácia balanceada para considerar o
+desbalanceamento das classes. A acurácia balanceada utilizada nesse estudo corresponde
 à média dos recalls por classe, seguindo o mesmo princípio da
 sensibilidade macro adotada neste trabalho.
 
@@ -296,75 +294,25 @@ verdadeiro positivo, recebe F1 e sensibilidade iguais a zero.
 
 \section{Referencial Bibliográfico}
 \label{sec:referencial}
+Vergara et al.~\cite{vergara2012} estabelecem a base do problema.
+Dong et al.~\cite{dong2021} oferecem a comparação mais próxima
+dos protocolos temporais adotados neste trabalho, e Zhang
+et al.~\cite{zhang2022} também avaliam o treino restrito ao lote
+anterior. Gumapac~\cite{gumapac2026} compara MLP e Random Forest
+com um corte temporal fixo. Em outra base, Dennler
+et al.~\cite{dennler2022} mostram como a associação entre o gás
+e o período de coleta pode inflar a acurácia em divisões aleatórias.
+Neste trabalho, os dois classificadores são comparados nos mesmos
+lotes de teste sob a referência fixa e as duas janelas de treino.
 
-\paragraph{Vergara et al.~\cite{vergara2012}.}
-A base de referência reúne 13.910 medições de seis gases, coletadas
-com 16 sensores de óxido metálico ao longo de 36 meses e organizadas
-em dez lotes cronológicos. Cada sensor contribui com dois atributos
-de regime estacionário, derivados da variação de resistência, e seis
-atributos transitórios, derivados de médias móveis exponenciais.
-Os autores combinaram SVMs treinadas em diferentes períodos por
-votação ponderada. O resumo relata que a combinação superou os
-classificadores de referência sob deriva.
-
-\paragraph{Gumapac~\cite{gumapac2026}.}
-O estudo compara regressão logística, MLP e Random Forest com os
-atributos já extraídos. Na base UCI, usa os lotes 1--7 no treino e
-8--10 no teste. A padronização do MLP é ajustada no treino, com 10\%
-dos dados de treino reservados internamente para parada antecipada.
-A floresta usa a escala original. Em uma segunda base, o autor usa
-os primeiros 70\% das datas únicas para treino e os 30\% finais para
-teste. Na UCI sem falhas adicionadas, o MLP supera a floresta em BACC
-e F1 macro. Com falhas simuladas combinadas, a BACC é de 37,48\%
-para a floresta e 36,11\% para o MLP. A grade de hiperparâmetros
-dos dois classificadores não é detalhada no artigo.
-
-\paragraph{Lin e Zhan~\cite{lin2026}.}
-Os autores usam os atributos da UCI em um MLP com camadas ocultas
-de 100, 50 e 20 neurônios, ativação ReLU e saída softmax. Comparam
-o MLP de referência com destilação de conhecimento, projeção DRCA
-e a combinação de ambas. Usam o lote 1 como origem fixa ou acumulam
-os lotes de 1 a \(n-1\) para prever o lote \(n\).
-Cada lote-alvo é dividido em 50\% para validação e 50\% para teste,
-com 30 repetições. A destilação usa amostras da metade de validação
-como entradas sem rótulo para o aluno. As métricas incluem ACC,
-precisão, revocação e F1 macro. Os maiores ganhos relativos da
-destilação foram 18\% em ACC e 15\% em F1 macro.
-
-\paragraph{Dong et al.~\cite{dong2021}.}
-Os autores usaram os 128 atributos já extraídos da base UCI,
-aplicaram correções a valores anômalos e descreveram uma normalização
-baseada no máximo de cada atributo no treino. Nas Tabelas 3 e 4,
-avaliaram uma SVM multiclasse com kernel RBF e parâmetro de
-penalização \(C=1\). Para cada lote de teste \(n=2,\ldots,10\),
-as três configurações de treino usam o lote 1, apenas o lote
-\(n-1\) ou todo o histórico de 1 a \(n-1\). A média aritmética
-das nove acurácias por lote foi de 39,02\% para a referência fixa,
-69,92\% para a janela deslizante e 82,42\% para a expansiva.
-Essas médias foram calculadas a partir dos valores publicados nas
-duas tabelas. No lote 10, as janelas deslizante e expansiva
-obtiveram, respectivamente, 25,05\% e 66,77\% de ACC.
-
-\paragraph{Zhang et al.~\cite{zhang2022}.}
-O TDACNN usa normalização em lote e convoluções por grupos de
-sensores sobre os 128 atributos da UCI. Combina quatro saídas de
-classificação por uma medida de discrepância entre distribuições.
-O treinamento usa apenas dados da origem. A ACC média na UCI foi
-de 72,22\% com treino fixo no lote 1 e de 81,48\% com treino no
-lote imediatamente anterior. Na transição do lote 9 para o 10, a
-ACC foi de 47,64\%. Em uma segunda base de três lotes, com sequências
-de tensão de 32 sensores, as ACCs médias foram 63,49\% e 69,05\%,
-respectivamente.
-
-A Tabela~\ref{tab:referencial} resume os resultados na base UCI.
-Na linha de Gumapac, os valores aparecem na ordem MLP e Random Forest,
-sem corrupção adicional. Os ganhos de Lin e Zhan são relativos ao
-MLP de referência. Na linha de Dong et al., os valores são médias
-aritméticas da ACC por lote, na ordem referência fixa, janela
-deslizante e janela expansiva.
+A Tabela~\ref{tab:referencial} resume os resultados dos estudos.
+Na linha de Gumapac, os valores são do MLP na base Gas Sensor Array
+Drift, sem corrupção adicional. Dennler et al. avaliam uma base
+distinta, coletada em túnel de vento. Os resultados desse estudo
+devem ser interpretados no contexto de seu protocolo diagnóstico.
 
 \begin{table}[H]
-  \caption{Resultados de classificação sob deriva dos sensores na base UCI}
+  \caption{Resultados de estudos sobre classificação de gases sob deriva de sensores}
   \label{tab:referencial}
   \centering
   \small
@@ -374,29 +322,26 @@ deslizante e janela expansiva.
     \textbf{Principais resultados obtidos} & \textbf{Método de Avaliação} \\
     \midrule
     Vergara et al.~\cite{vergara2012} & 2012 &
-    ACC: --- &
-    Treino em lotes anteriores e teste em lotes posteriores.
-    Partições exatas pendentes de confirmação. \\
+    ACC: 80,5\% &
+    Treino em lotes anteriores e teste em lotes posteriores. \\
 
     Gumapac~\cite{gumapac2026} & 2026 &
-    BACC: 71,63\% / 61,89\%. F1: 72,35\% / 61,75\%. &
+    BACC: 71,63\% / F1: 72,35\%. &
     Treino nos lotes 1--7 e teste nos lotes 8--10.
     Validação interna do MLP em 10\% do treino. \\
 
-    Lin e Zhan~\cite{lin2026} & 2026 &
-    ACC: até +18\%. F1: até +15\%. &
-    Origem no lote 1 ou nos lotes 1 a \(n-1\), para cada alvo
-    \(n=2,\ldots,10\). Alvo dividido em 50\% validação e
-    50\% teste, com 30 repetições. \\
+    Dennler et al.~\cite{dennler2022} & 2022 &
+    ACC:  ~60\% após a exposição (subconjunto de três gases com correção da linha de base) &
+    Dez divisões aleatórias dos ensaios, com 80\% para treino e 20\% para teste em cada repetição. A SVM foi avaliada separadamente em cada janela de 100 ms, no subconjunto de três gases com correção da linha de base. \\
 
     Dong et al.~\cite{dong2021} & 2021 &
-    ACC: 39,02\% / 69,92\% / 82,42\% &
+    ACC: 61,05\% &
     Para cada teste no lote \(n=2,\ldots,10\), treino no
     lote 1, apenas no lote \(n-1\), ou nos lotes
     \(1,\ldots,n-1\), respectivamente. \\
 
     Zhang et al.~\cite{zhang2022} & 2022 &
-    ACC: 72,22\% / 81,48\% &
+    ACC: 81,48\% &
     Treino só no lote 1 e testes separados nos lotes 2--10,
     ou treino só no lote \(i\) e teste no lote \(i+1\),
     para \(i=1,\ldots,9\). \\
@@ -409,20 +354,156 @@ deslizante e janela expansiva.
 Dong et al.~\cite{dong2021} permitem comparar as duas janelas e a
 referência fixa nos mesmos lotes de teste, mantendo a SVM como
 classificador. Zhang et al.~\cite{zhang2022} também testam o treino
-no lote imediatamente anterior, enquanto Lin e Zhan~\cite{lin2026}
-acumulam os lotes anteriores e usam parte do lote-alvo para adaptação.
-Gumapac~\cite{gumapac2026} compara MLP e Random Forest após um corte
-temporal fixo. As diferenças na divisão dos dados, no acesso ao
-lote-alvo e na agregação das métricas limitam a comparação direta
-dos valores publicados.
+no lote imediatamente anterior. Gumapac~\cite{gumapac2026} compara
+MLP e Random Forest após um corte temporal fixo. Dennler
+et al.~\cite{dennler2022} mostram, em uma base de túnel de vento,
+que a associação entre o gás e o período de coleta pode inflar
+a acurácia de uma divisão aleatória. Esse resultado reforça a
+importância de reservar lotes futuros na avaliação externa.
+As diferenças de base, partição dos dados e agregação das
+métricas limitam a comparação direta dos valores publicados.
 
 Neste trabalho, os dois classificadores são avaliados nos mesmos
 lotes de teste sob os três protocolos. Isso permite examinar se a
 vantagem média da janela expansiva observada com SVM também aparece
 com MLP e Random Forest.
 
+\section{Preparação dos Dados}
+\label{sec:preparacao-dados}
+
+A preparação foi organizada em etapas comuns a todos os experimentos
+e em duas etapas opcionais: o filtro por correlação e a análise de
+componentes principais (PCA). A combinação dessas etapas permitiu
+avaliar seus efeitos separadamente e em conjunto nos dois
+classificadores.
+
+\subsection{Verificação da qualidade dos dados}
+
+Na leitura dos arquivos, o script verifica a presença de valores ausentes ou
+infinitos. Como esses valores não foram encontrados nos lotes
+analisados, não foi necessária imputação. O rótulo do gás foi usado
+como variável-alvo, e o identificador do lote foi usado para
+organizar a avaliação temporal. Os classificadores receberam apenas
+os atributos extraídos das respostas dos sensores.
+
+Os outliers examinados pelo critério de \(1{,}5\)
+vezes a amplitude interquartil (IQR), com limites estimados no treino
+de cada rodada. O procedimento foi usado como diagnóstico, e a
+remoção de amostras permaneceu desativada nos experimentos, dev.
+
+[grafico boxplot aqui]
+
+\subsection{Padronização e isolamento do teste}
+
+Foram excluídos atributos com desvio-padrão igual a zero no treino
+da rodada, pois não apresentavam variação nesse conjunto e o
+escore-Z para eles seria indefinido. Os demais atributos foram
+padronizados segundo
+\begin{equation}
+    z_j = \frac{x_j - \mu_{j,\mathrm{treino}}}
+                 {s_{j,\mathrm{treino}}},
+    \label{eq:escore-z}
+\end{equation}
+em que \(\mu_{j,\mathrm{treino}}\) e \(s_{j,\mathrm{treino}}\)
+são, respectivamente, a média e o desvio-padrão do atributo
+\(j\) no treino. A padronização reduz as diferenças de escala
+entre os atributos, o que é especialmente relevante para o ajuste
+da MLP. A mesma preparação foi aplicada ao Random Forest para
+manter condições de entrada comparáveis.
+
+Em cada rodada, os parâmetros da padronização e, quando aplicáveis,
+o filtro por correlação e a PCA foram ajustados exclusivamente no
+treino externo. O lote futuro foi transformado com esses mesmos
+parâmetros. Na referência fixa, as transformações foram ajustadas
+no lote 1 e reutilizadas nos lotes de teste 2 a 10.
+
+Na busca de hiperparâmetros, as transformações foram ajustadas
+antes da divisão do treino externo em dez \textit{folds}. Assim,
+as amostras de validação interna contribuíram para a estimação
+das transformações, enquanto o lote externo ficou reservado
+para a avaliação final. Os resultados dos \textit{folds} foram
+usados para selecionar hiperparâmetros. A generalização temporal
+foi avaliada no lote externo.
+
+\subsection{Filtro por correlação e extração por PCA}
+
+O filtro por correlação foi avaliado para verificar se a remoção de
+atributos com alta redundância linear favoreceria a classificação.
+Em cada rodada, calculou-se a matriz de correlação de Pearson no
+treino. A função \texttt{findCorrelation}, do pacote \texttt{caret},
+selecionou atributos para remoção com base nas correlações absolutas
+e no limiar de \(0{,}95\). O subconjunto resultante foi aplicado
+ao lote de teste.
+
+A PCA foi avaliada como técnica de extração de características.
+Cada componente principal é uma combinação linear dos atributos
+padronizados:
+\begin{equation}
+    \mathrm{PC}_k = \sum_{j=1}^{p} w_{jk} z_j,
+    \label{eq:componentes-principais}
+\end{equation}
+em que \(p\) representa o número de atributos fornecidos à PCA e
+\(w_{jk}\) é o peso do atributo \(j\) na componente \(k\), estimado
+a partir dos dados de treino. As componentes são ordenadas pela
+variância explicada. Foi retido o menor número de componentes
+necessário para explicar pelo menos \(95\%\) da variância do treino.
+Quando as duas técnicas foram usadas em conjunto, o filtro por
+correlação foi aplicado antes da PCA.
+
+A Tabela~\ref{tab:preparacao-exemplo} mostra o número de preditores
+resultante de cada configuração na primeira rodada. O número de
+atributos selecionados ou de componentes retidas pode variar
+conforme os lotes usados no treino.
+
+\begin{table}[htbp]
+    \caption{Número de preditores no treino com o lote 1
+             e teste com o lote 2}
+    \label{tab:preparacao-exemplo}
+    \centering
+    \begin{tabular}{lccr}
+        \toprule
+        \textbf{Configuração} & \textbf{Filtro} &
+        \textbf{PCA} & \textbf{Preditores} \\
+        \midrule
+        Preparação comum & Não & Não & 128 \\
+        Apenas correlação & Sim & Não & 26 \\
+        Apenas PCA & Não & Sim & 6 \\
+        Correlação seguida de PCA & Sim & Sim & 7 \\
+        \bottomrule
+    \end{tabular}
+\end{table}
+
+\subsection{Desbalanceamento e cobertura de classes}
+
+A distribuição de amostras por gás foi examinada em cada lote.
+O treino foi realizado sem reamostragem de classes. Na avaliação,
+a sensibilidade macro e o F1-Score Macro deram o mesmo peso às
+classes presentes em cada lote de teste. Na janela deslizante,
+por exemplo, o modelo treinado no lote 5 não recebe amostras
+de tolueno, embora essa classe esteja presente no lote 6. Essas
+amostras foram mantidas na avaliação para representar a limitação
+de treinar com um único lote anterior.
+
+\subsection{Comparação com a literatura}
+
+Gumapac~\cite{gumapac2026} padroniza os atributos para a MLP e usa
+a escala original para o Random Forest. Neste trabalho, os dois
+classificadores recebem a mesma preparação básica, e o efeito do
+filtro por correlação e da PCA é avaliado em quatro configurações.
+Dong et al.~\cite{dong2021} descrevem uma normalização baseada no
+máximo de cada atributo do treino. O presente estudo também
+estima os parâmetros de transformação no treino e usa o escore-Z
+para centralizar e padronizar os atributos.
+
+Dennler et al.~\cite{dennler2022} utilizam PCA para visualizar
+respostas de sensores em uma base coletada em túnel de vento.
+Neste trabalho, além de uma análise exploratória ajustada no lote
+1, a PCA é testada como etapa de extração de atributos para os
+classificadores. A redução no número de preditores é analisada
+nesta seção, e seu efeito no desempenho é avaliado pelas métricas
+obtidas nos lotes futuros.
 
 \bibliographystyle{ACM-Reference-Format}
-\bibliography{referencias-relatorio-drift-atualizadas}
+\bibliography{referencias-relatorio-drift-dennler}
 
 \end{document}
